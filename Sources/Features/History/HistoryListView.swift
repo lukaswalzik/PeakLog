@@ -14,11 +14,23 @@ struct HistoryListView: View {
         var id: String { rawValue }
     }
 
+    private enum ActiveHistorySheet: Identifiable {
+        case createWorkout
+        case editWorkout(WorkoutDetail)
+
+        var id: String {
+            switch self {
+            case .createWorkout: return "create-workout"
+            case .editWorkout(let d): return "edit-workout-\(d.id)"
+            }
+        }
+    }
+
     @State private var selectedMode: HistoryMode = .strength
     @State private var selectedGymFilterId: String? = nil
     @State private var searchText: String = ""
     @State private var workoutToDelete: WorkoutDetail? = nil
-    @State private var workoutToEdit: WorkoutDetail? = nil
+    @State private var activeSheet: ActiveHistorySheet? = nil
     @State private var isShowingCalendar: Bool = false
 
     private var filteredWorkouts: [WorkoutDetail] {
@@ -76,7 +88,16 @@ struct HistoryListView: View {
             .navigationTitle("Verlauf")
             .searchable(text: $searchText, prompt: "Workout, Übung oder Gym suchen")
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    if selectedMode == .strength {
+                        Button {
+                            activeSheet = .createWorkout
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                        }
+                        .accessibilityLabel("Workout nachtragen")
+                    }
+
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             isShowingCalendar.toggle()
@@ -87,10 +108,17 @@ struct HistoryListView: View {
                     .accessibilityLabel("Trainingskalender")
                 }
             }
-            .sheet(item: $workoutToEdit) { detail in
-                EditCompletedWorkoutView(detail: detail)
-                    .tint(themeManager.preset.accentColor)
-                    .preferredColorScheme(themeManager.appearance.colorScheme)
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .createWorkout:
+                    EditCompletedWorkoutView(detail: nil, defaultGymId: gymStore.selectedGymId)
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .editWorkout(let detail):
+                    EditCompletedWorkoutView(detail: detail)
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                }
             }
             .alert(
                 "Workout löschen?",
@@ -175,7 +203,7 @@ struct HistoryListView: View {
                             Label("Löschen", systemImage: "trash")
                         }
                         Button {
-                            workoutToEdit = detail
+                            activeSheet = .editWorkout(detail)
                         } label: {
                             Label("Bearbeiten", systemImage: "pencil")
                         }

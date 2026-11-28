@@ -928,6 +928,53 @@ extension AppDatabase {
         }
     }
 
+    func createCompletedWorkout(
+        name: String,
+        startedAt: Date,
+        finishedAt: Date,
+        gymId: String?,
+        notes: String?,
+        exercises: [(workoutExercise: WorkoutExercise, sets: [WorkoutSet])]
+    ) throws -> String {
+        let workoutId = UUID().uuidString
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedFinish = max(startedAt.addingTimeInterval(60), finishedAt)
+        let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let workout = Workout(
+            id: workoutId,
+            routineId: nil,
+            gymId: gymId,
+            name: trimmedName.isEmpty ? "Krafttraining" : trimmedName,
+            startedAt: startedAt,
+            finishedAt: resolvedFinish,
+            notes: (trimmedNotes?.isEmpty ?? true) ? nil : trimmedNotes
+        )
+
+        try dbWriter.write { db in
+            try workout.insert(db)
+
+            for (exerciseIdx, item) in exercises.enumerated() {
+                var we = item.workoutExercise
+                we.workoutId = workoutId
+                we.sortOrder = exerciseIdx
+                try we.insert(db)
+
+                for (setIdx, rawSet) in item.sets.enumerated() {
+                    var ws = rawSet
+                    ws.workoutExerciseId = we.id
+                    ws.setOrder = setIdx + 1
+                    ws.isCompleted = true
+                    if ws.completedAt == nil {
+                        ws.completedAt = resolvedFinish
+                    }
+                    try ws.insert(db)
+                }
+            }
+        }
+        return workoutId
+    }
+
     static func fetchExerciseStats(exerciseId: String, in db: Database) throws -> ExerciseStats {
         let rows = try Row.fetchAll(
             db,

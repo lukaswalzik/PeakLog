@@ -1,7 +1,15 @@
 import SwiftUI
+import UIKit
 
 struct RestTimerBarView: View {
     @ObservedObject var timerManager: RestTimerManager
+
+    private let quickPresets: [(label: String, seconds: Int)] = [
+        ("60s", 60),
+        ("90s", 90),
+        ("2m", 120),
+        ("3m", 180)
+    ]
 
     private var formattedCountdown: String {
         let mins = timerManager.remainingSeconds / 60
@@ -11,50 +19,87 @@ struct RestTimerBarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ProgressView(value: timerManager.progress)
-                .progressViewStyle(.linear)
-                .tint(.accentColor)
+            if timerManager.isRunning {
+                ProgressView(value: timerManager.progress)
+                    .progressViewStyle(.linear)
+                    .tint(.accentColor)
 
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "timer")
-                        .font(.headline)
-                        .foregroundColor(.accentColor)
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "timer")
+                            .font(.headline)
+                            .foregroundColor(.accentColor)
 
-                    Text(formattedCountdown)
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .monospacedDigit()
+                        Text(formattedCountdown)
+                            .font(.title3)
+                            .fontWeight(.bold)
+                            .monospacedDigit()
+                    }
+
+                    Spacer()
+
+                    Button("-15s") {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        timerManager.adjust(by: -15)
+                    }
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button("+30s") {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        timerManager.adjust(by: 30)
+                    }
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button("Überspringen") {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        timerManager.skip()
+                    }
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            } else {
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "timer")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text("Pause:")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.secondary)
+                    }
 
-                Spacer()
-
-                Button("-15s") {
-                    timerManager.adjust(by: -15)
+                    ForEach(quickPresets, id: \.seconds) { preset in
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            timerManager.start(seconds: preset.seconds)
+                        } label: {
+                            Text(preset.label)
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(Color(uiColor: .tertiarySystemFill))
+                                .foregroundColor(.primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button("+15s") {
-                    timerManager.adjust(by: 15)
-                }
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button("Skip") {
-                    timerManager.skip()
-                }
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
         .background(.regularMaterial)
         .overlay(

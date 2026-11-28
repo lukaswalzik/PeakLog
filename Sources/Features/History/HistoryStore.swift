@@ -97,4 +97,26 @@ final class HistoryStore: ObservableObject {
             errorMessage = "Workout konnte nicht gespeichert werden: \(error.localizedDescription)"
         }
     }
+
+    func createCompletedWorkout(
+        name: String,
+        startedAt: Date,
+        finishedAt: Date,
+        gymId: String?,
+        notes: String?,
+        exercises: [(workoutExercise: WorkoutExercise, sets: [WorkoutSet])]
+    ) {
+        do {
+            _ = try database.createCompletedWorkout(
+                name: name,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                gymId: gymId,
+                notes: notes,
+                exercises: exercises
+            )
+        } catch {
+            errorMessage = "Workout konnte nicht angelegt werden: \(error.localizedDescription)"
+        }
+    }
 }

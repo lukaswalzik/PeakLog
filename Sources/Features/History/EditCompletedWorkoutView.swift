@@ -5,9 +5,10 @@ struct EditCompletedWorkoutView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var historyStore: HistoryStore
     @EnvironmentObject private var gymStore: GymStore
+    @EnvironmentObject private var routineStore: RoutineStore
     @EnvironmentObject private var themeManager: ThemeManager
 
-    let detail: WorkoutDetail
+    let detail: WorkoutDetail?
 
     private struct EditableSet: Identifiable, Equatable {
         let id: String
@@ -35,42 +36,60 @@ struct EditCompletedWorkoutView: View {
     @State private var exercises: [EditableExercise]
     @State private var isShowingExercisePicker: Bool = false
 
-    init(detail: WorkoutDetail) {
-        self.detail = detail
-        let start = detail.workout.startedAt
-        let end = detail.workout.finishedAt ?? start.addingTimeInterval(3600)
-        let mins = max(1, Int(round(max(60, end.timeIntervalSince(start)) / 60.0)))
+    private var isCreatingNew: Bool {
+        detail == nil
+    }
 
-        _workoutName = State(initialValue: detail.workout.name)
-        _selectedGymId = State(initialValue: detail.workout.gymId)
-        _startedAt = State(initialValue: start)
-        _durationMinutes = State(initialValue: mins)
-        _notes = State(initialValue: detail.workout.notes ?? "")
-        _exercises = State(initialValue: detail.exercises.map { exDetail in
-            EditableExercise(
-                id: exDetail.id,
-                exercise: exDetail.exercise,
-                restSeconds: exDetail.workoutExercise.restSeconds,
-                notes: exDetail.workoutExercise.notes,
-                supersetGroup: exDetail.workoutExercise.supersetGroup,
-                sets: exDetail.sets.map { s in
-                    EditableSet(
-                        id: s.id,
-                        setType: s.setType,
-                        weightText: s.weightKg.map { Formatters.weight($0) } ?? "",
-                        repsText: s.reps.map { "\($0)" } ?? "",
-                        rir: s.rir,
-                        completedAt: s.completedAt
-                    )
-                }
-            )
-        })
+    init(detail: WorkoutDetail? = nil, defaultGymId: String? = nil) {
+        self.detail = detail
+
+        if let existing = detail {
+            let start = existing.workout.startedAt
+            let end = existing.workout.finishedAt ?? start.addingTimeInterval(3600)
+            let mins = max(1, Int(round(max(60, end.timeIntervalSince(start)) / 60.0)))
+
+            _workoutName = State(initialValue: existing.workout.name)
+            _selectedGymId = State(initialValue: existing.workout.gymId)
+            _startedAt = State(initialValue: start)
+            _durationMinutes = State(initialValue: mins)
+            _notes = State(initialValue: existing.workout.notes ?? "")
+            _exercises = State(initialValue: existing.exercises.map { exDetail in
+                EditableExercise(
+                    id: exDetail.id,
+                    exercise: exDetail.exercise,
+                    restSeconds: exDetail.workoutExercise.restSeconds,
+                    notes: exDetail.workoutExercise.notes,
+                    supersetGroup: exDetail.workoutExercise.supersetGroup,
+                    sets: exDetail.sets.map { s in
+                        EditableSet(
+                            id: s.id,
+                            setType: s.setType,
+                            weightText: s.weightKg.map { Formatters.weight($0) } ?? "",
+                            repsText: s.reps.map { "\($0)" } ?? "",
+                            rir: s.rir,
+                            completedAt: s.completedAt
+                        )
+                    }
+                )
+            })
+        } else {
+            _workoutName = State(initialValue: "")
+            _selectedGymId = State(initialValue: defaultGymId)
+            _startedAt = State(initialValue: Date().addingTimeInterval(-3600))
+            _durationMinutes = State(initialValue: 60)
+            _notes = State(initialValue: "")
+            _exercises = State(initialValue: [])
+        }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if isCreatingNew && !routineStore.routines.isEmpty {
+                        prefillFromRoutineCard
+                    }
+
                     metadataCard
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -127,7 +146,7 @@ struct EditCompletedWorkoutView: View {
                 .padding(16)
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Workout bearbeiten")
+            .navigationTitle(isCreatingNew ? "Workout nachtragen" : "Workout bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -140,7 +159,7 @@ struct EditCompletedWorkoutView: View {
                         saveChanges()
                     }
                     .fontWeight(.semibold)
-                    .disabled(workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && exercises.isEmpty)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -158,6 +177,45 @@ struct EditCompletedWorkoutView: View {
                 .preferredColorScheme(themeManager.appearance.colorScheme)
             }
         }
+    }
+
+    private var prefillFromRoutineCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "list.bullet.clipboard")
+                .font(.title3)
+                .foregroundColor(.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Aus Routine vorbefüllen")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Text("Übernimmt Name, Übungen & Sätze einer Vorlage")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(routineStore.routines) { item in
+                    Button {
+                        applyRoutineTemplate(item)
+                    } label: {
+                        Text("\(item.routine.name) (\(item.exercises.count) Üb.)")
+                    }
+                }
+            } label: {
+                Text("Wählen")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.accentColor.opacity(0.14))
+                    .foregroundColor(.accentColor)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     private var metadataCard: some View {
@@ -441,13 +499,44 @@ struct EditCompletedWorkoutView: View {
         }
     }
 
+    private func applyRoutineTemplate(_ routineDetail: RoutineWithExercises) {
+        workoutName = routineDetail.routine.name
+        if let routineNotes = routineDetail.routine.notes, !routineNotes.isEmpty, notes.isEmpty {
+            notes = routineNotes
+        }
+        let finishDate = startedAt.addingTimeInterval(TimeInterval(durationMinutes * 60))
+        exercises = routineDetail.exercises.map { item in
+            let setCount = max(1, item.routineExercise.targetSets)
+            let repsText = item.routineExercise.targetReps.map { "\($0)" } ?? ""
+            let sets: [EditableSet] = (0..<setCount).map { _ in
+                EditableSet(
+                    id: UUID().uuidString,
+                    setType: .normal,
+                    weightText: "",
+                    repsText: repsText,
+                    rir: nil,
+                    completedAt: finishDate
+                )
+            }
+            return EditableExercise(
+                id: UUID().uuidString,
+                exercise: item.exercise,
+                restSeconds: item.effectiveRestSeconds,
+                notes: item.routineExercise.notes,
+                supersetGroup: nil,
+                sets: sets
+            )
+        }
+    }
+
     private func saveChanges() {
         let finishedAt = startedAt.addingTimeInterval(TimeInterval(max(1, durationMinutes) * 60))
+        let targetWorkoutId = detail?.id ?? UUID().uuidString
 
         let mapped: [(workoutExercise: WorkoutExercise, sets: [WorkoutSet])] = exercises.enumerated().map { idx, ex in
             let we = WorkoutExercise(
                 id: ex.id,
-                workoutId: detail.id,
+                workoutId: targetWorkoutId,
                 exerciseId: ex.exercise.id,
                 sortOrder: idx,
                 restSeconds: ex.restSeconds,
@@ -470,15 +559,27 @@ struct EditCompletedWorkoutView: View {
             return (we, sets)
         }
 
-        historyStore.updateCompletedWorkout(
-            workoutId: detail.id,
-            name: workoutName,
-            startedAt: startedAt,
-            finishedAt: finishedAt,
-            gymId: selectedGymId,
-            notes: notes,
-            exercises: mapped
-        )
+        let resolvedName = workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existing = detail {
+            historyStore.updateCompletedWorkout(
+                workoutId: existing.id,
+                name: resolvedName.isEmpty ? existing.workout.name : resolvedName,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                gymId: selectedGymId,
+                notes: notes,
+                exercises: mapped
+            )
+        } else {
+            historyStore.createCompletedWorkout(
+                name: resolvedName.isEmpty ? "Krafttraining" : resolvedName,
+                startedAt: startedAt,
+                finishedAt: finishedAt,
+                gymId: selectedGymId,
+                notes: notes,
+                exercises: mapped
+            )
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         dismiss()
     }

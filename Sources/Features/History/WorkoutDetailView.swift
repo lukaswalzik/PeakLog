@@ -1,10 +1,12 @@
 import Charts
 import SwiftUI
+import UIKit
 
 struct WorkoutDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var historyStore: HistoryStore
     @EnvironmentObject private var cardioStore: CardioStore
+    @EnvironmentObject private var routineStore: RoutineStore
     @EnvironmentObject private var activeCardioManager: ActiveCardioManager
     @EnvironmentObject private var themeManager: ThemeManager
 
@@ -25,6 +27,9 @@ struct WorkoutDetailView: View {
     }
 
     @State private var isShowingDeleteAlert: Bool = false
+    @State private var isShowingSaveRoutineAlert: Bool = false
+    @State private var routineNameDraft: String = ""
+    @State private var routineSavedToast: String? = nil
     @State private var cardioToDelete: CardioSession? = nil
     @State private var activeSheet: ActiveDetailSheet? = nil
     @State private var heartRateSamples: [WorkoutHeartRateSample] = []
@@ -131,6 +136,20 @@ struct WorkoutDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                if let toast = routineSavedToast {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text(toast)
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Color.green.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
                 summaryCard
 
                 if hasHeartRateData {
@@ -177,13 +196,24 @@ struct WorkoutDetailView: View {
                 }
                 .accessibilityLabel("Workout bearbeiten")
 
-                Button(role: .destructive) {
-                    isShowingDeleteAlert = true
+                Menu {
+                    if !currentDetail.exercises.isEmpty {
+                        Button {
+                            routineNameDraft = currentDetail.workout.name
+                            isShowingSaveRoutineAlert = true
+                        } label: {
+                            Label("Als Routine speichern", systemImage: "bookmark.fill")
+                        }
+                    }
+                    Button(role: .destructive) {
+                        isShowingDeleteAlert = true
+                    } label: {
+                        Label("Workout löschen", systemImage: "trash")
+                    }
                 } label: {
-                    Image(systemName: "trash")
-                        .foregroundColor(.red)
+                    Image(systemName: "ellipsis.circle")
                 }
-                .accessibilityLabel("Workout löschen")
+                .accessibilityLabel("Weitere Aktionen")
             }
         }
         .onAppear {
@@ -216,32 +246,76 @@ struct WorkoutDetailView: View {
                 .preferredColorScheme(themeManager.appearance.colorScheme)
             }
         }
-        .alert("Workout löschen?", isPresented: $isShowingDeleteAlert) {
-            Button("Löschen", role: .destructive) {
-                historyStore.deleteWorkout(id: currentDetail.id)
-                dismiss()
+        .alert("Als Routine speichern", isPresented: $isShowingSaveRoutineAlert) {
+            TextField("Name der Routine", text: $routineNameDraft)
+            Button("Speichern") {
+                saveWorkoutAsRoutine()
             }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Dieses abgeschlossene Training wird dauerhaft aus deinem Verlauf entfernt.")
+            Text("Erstellt eine neue Trainingsvorlage mit allen \(currentDetail.exercises.count) Übungen aus diesem Workout.")
         }
-        .alert(
-            "Cardio-Einheit löschen?",
-            isPresented: Binding(
-                get: { cardioToDelete != nil },
-                set: { if !$0 { cardioToDelete = nil } }
-            ),
-            presenting: cardioToDelete
-        ) { session in
-            Button("Löschen", role: .destructive) {
-                cardioStore.delete(id: session.id)
-                cardioToDelete = nil
-            }
-            Button("Abbrechen", role: .cancel) {
-                cardioToDelete = nil
-            }
-        } message: { session in
-            Text("Die Cardio-Einheit „\(session.activityType.displayName)“ wird dauerhaft gelöscht.")
+        .background(
+            Color.clear
+                .alert("Workout löschen?", isPresented: $isShowingDeleteAlert) {
+                    Button("Löschen", role: .destructive) {
+                        historyStore.deleteWorkout(id: currentDetail.id)
+                        dismiss()
+                    }
+                    Button("Abbrechen", role: .cancel) {}
+                } message: {
+                    Text("Dieses abgeschlossene Training wird dauerhaft aus deinem Verlauf entfernt.")
+                }
+        )
+        .background(
+            Color.clear
+                .alert(
+                    "Cardio-Einheit löschen?",
+                    isPresented: Binding(
+                        get: { cardioToDelete != nil },
+                        set: { if !$0 { cardioToDelete = nil } }
+                    ),
+                    presenting: cardioToDelete
+                ) { session in
+                    Button("Löschen", role: .destructive) {
+                        cardioStore.delete(id: session.id)
+                        cardioToDelete = nil
+                    }
+                    Button("Abbrechen", role: .cancel) {
+                        cardioToDelete = nil
+                    }
+                } message: { session in
+                    Text("Die Cardio-Einheit „\(session.activityType.displayName)“ wird dauerhaft gelöscht.")
+                }
+        )
+    }
+
+    private func saveWorkoutAsRoutine() {
+        let trimmed = routineNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let routineName = trimmed.isEmpty ? currentDetail.workout.name : trimmed
+        let routine = Routine(
+            name: routineName,
+            notes: currentDetail.workout.notes,
+            sortOrder: routineStore.routines.count
+        )
+        let routineExercises: [RoutineExercise] = currentDetail.exercises.enumerated().map { idx, item in
+            let workingSets = item.sets.filter { $0.setType != .warmup }
+            let targetSets = max(1, workingSets.isEmpty ? item.sets.count : workingSets.count)
+            let targetReps = workingSets.first?.reps ?? item.sets.first?.reps ?? 8
+            return RoutineExercise(
+                routineId: routine.id,
+                exerciseId: item.exercise.id,
+                sortOrder: idx,
+                targetSets: targetSets,
+                targetReps: targetReps,
+                restSeconds: item.workoutExercise.restSeconds,
+                notes: item.workoutExercise.notes
+            )
+        }
+        routineStore.saveRoutine(routine, exercises: routineExercises)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation(.easeInOut(duration: 0.25)) {
+            routineSavedToast = "Routine „\(routineName)“ unter Start gespeichert"
         }
     }
 

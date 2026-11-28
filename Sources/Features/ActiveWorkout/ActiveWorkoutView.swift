@@ -114,10 +114,8 @@ struct ActiveWorkoutView: View {
                     }
                     .background(Color(uiColor: .systemGroupedBackground))
                     .safeAreaInset(edge: .bottom) {
-                        if restTimerManager.isRunning {
-                            RestTimerBarView(timerManager: restTimerManager)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
+                        RestTimerBarView(timerManager: restTimerManager)
+                            .animation(.easeInOut(duration: 0.2), value: restTimerManager.isRunning)
                     }
                     .onAppear {
                         if !hasLoadedHeader {
