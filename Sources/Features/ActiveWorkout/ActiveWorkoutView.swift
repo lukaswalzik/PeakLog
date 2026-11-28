@@ -8,14 +8,30 @@ struct ActiveWorkoutView: View {
     @EnvironmentObject private var cardioStore: CardioStore
     @EnvironmentObject private var heartRateReceiver: HeartRateReceiver
     @EnvironmentObject private var healthKitService: HealthKitService
+    @EnvironmentObject private var themeManager: ThemeManager
+
+    private enum ActiveWorkoutSheet: Identifiable {
+        case exercisePicker
+        case replaceExercise(WorkoutExerciseDetail)
+        case fullscreenPhoto(UIImage, String)
+        case plateCalculator(PlateCalculatorTarget)
+
+        var id: String {
+            switch self {
+            case .exercisePicker: return "exercise-picker"
+            case .replaceExercise(let ex): return "replace-\(ex.id)"
+            case .fullscreenPhoto(_, let title): return "photo-\(title)"
+            case .plateCalculator(let target): return "plate-\(target.id)"
+            }
+        }
+    }
 
     @State private var workoutName: String = ""
     @State private var workoutNotes: String = ""
-    @State private var isShowingExercisePicker: Bool = false
+    @State private var activeSheet: ActiveWorkoutSheet? = nil
     @State private var isShowingFinishAlert: Bool = false
     @State private var isShowingDiscardAlert: Bool = false
     @State private var hasLoadedHeader: Bool = false
-    @State private var fullscreenPhoto: (image: UIImage, title: String)? = nil
     private struct PlateCalculatorTarget: Identifiable {
         let id = UUID()
         let initialWeightKg: Double
@@ -24,10 +40,8 @@ struct ActiveWorkoutView: View {
         let targetSet: WorkoutSet?
     }
 
-    @State private var exerciseToReplace: WorkoutExerciseDetail? = nil
     @State private var setupNoteTarget: WorkoutExerciseDetail? = nil
     @State private var setupNoteDraft: String = ""
-    @State private var plateCalculatorTarget: PlateCalculatorTarget? = nil
 
     var body: some View {
         NavigationStack {
@@ -72,7 +86,7 @@ struct ActiveWorkoutView: View {
 
                             VStack(spacing: 12) {
                                 Button {
-                                    isShowingExercisePicker = true
+                                    activeSheet = .exercisePicker
                                 } label: {
                                     Label("Übung hinzufügen", systemImage: "plus.circle.fill")
                                         .font(.headline)
@@ -159,12 +173,12 @@ struct ActiveWorkoutView: View {
 
                         Button {
                             dismissKeyboard()
-                            plateCalculatorTarget = PlateCalculatorTarget(
+                            activeSheet = .plateCalculator(PlateCalculatorTarget(
                                 initialWeightKg: 60,
                                 exerciseName: nil,
                                 defaultBarWeightOverride: nil,
                                 targetSet: nil
-                            )
+                            ))
                         } label: {
                             Image(systemName: "scalemass")
                                 .font(.headline)
@@ -225,44 +239,43 @@ struct ActiveWorkoutView: View {
                     .fontWeight(.semibold)
                 }
             }
-            .sheet(isPresented: $isShowingExercisePicker) {
-                ExercisePickerView { pickedExercises in
-                    activeWorkoutManager.addExercises(pickedExercises)
-                }
-            }
-            .sheet(item: $exerciseToReplace) { target in
-                ReplaceExerciseSheetView(currentExercise: target.exercise) { newExercise in
-                    activeWorkoutManager.replaceExercise(
-                        workoutExerciseId: target.id,
-                        with: newExercise
-                    )
-                }
-            }
-            .sheet(
-                isPresented: Binding(
-                    get: { fullscreenPhoto != nil },
-                    set: { if !$0 { fullscreenPhoto = nil } }
-                )
-            ) {
-                if let photo = fullscreenPhoto {
-                    FullscreenImageView(image: photo.image, caption: photo.title)
-                }
-            }
-            .sheet(item: $plateCalculatorTarget) { target in
-                PlateCalculatorSheetView(
-                    initialWeightKg: target.initialWeightKg,
-                    exerciseName: target.exerciseName,
-                    gymId: activeWorkoutManager.activeWorkout?.workout.gymId,
-                    gymName: activeWorkoutManager.activeWorkout?.gymName,
-                    defaultBarWeightOverride: target.defaultBarWeightOverride,
-                    onApplyWeight: target.targetSet.map { setToUpdate in
-                        { newWeight in
-                            var updated = setToUpdate
-                            updated.weightKg = newWeight
-                            activeWorkoutManager.updateSet(updated)
-                        }
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .exercisePicker:
+                    ExercisePickerView { pickedExercises in
+                        activeWorkoutManager.addExercises(pickedExercises)
                     }
-                )
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .replaceExercise(let target):
+                    ReplaceExerciseSheetView(currentExercise: target.exercise) { newExercise in
+                        activeWorkoutManager.replaceExercise(
+                            workoutExerciseId: target.id,
+                            with: newExercise
+                        )
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .fullscreenPhoto(let image, let title):
+                    FullscreenImageView(image: image, caption: title)
+                case .plateCalculator(let target):
+                    PlateCalculatorSheetView(
+                        initialWeightKg: target.initialWeightKg,
+                        exerciseName: target.exerciseName,
+                        gymId: activeWorkoutManager.activeWorkout?.workout.gymId,
+                        gymName: activeWorkoutManager.activeWorkout?.gymName,
+                        defaultBarWeightOverride: target.defaultBarWeightOverride,
+                        onApplyWeight: target.targetSet.map { setToUpdate in
+                            { newWeight in
+                                var updated = setToUpdate
+                                updated.weightKg = newWeight
+                                activeWorkoutManager.updateSet(updated)
+                            }
+                        }
+                    )
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                }
             }
             .alert(
                 "Setup-Notiz (\(activeWorkoutManager.activeWorkout?.gymName ?? "Allgemein"))",
@@ -404,7 +417,7 @@ struct ActiveWorkoutView: View {
             HStack(alignment: .center, spacing: 10) {
                 Button {
                     if let img = MediaStorage.shared.loadExerciseImage(for: exerciseDetail.exercise) {
-                        fullscreenPhoto = (img, exerciseDetail.exercise.name)
+                        activeSheet = .fullscreenPhoto(img, exerciseDetail.exercise.name)
                     }
                 } label: {
                     ExerciseThumbnailView(exercise: exerciseDetail.exercise, size: 42)
@@ -472,7 +485,7 @@ struct ActiveWorkoutView: View {
                     }
 
                     Button {
-                        exerciseToReplace = exerciseDetail
+                        activeSheet = .replaceExercise(exerciseDetail)
                     } label: {
                         Label("Übung ersetzen (besetzt)", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -680,12 +693,12 @@ struct ActiveWorkoutView: View {
             barOverride = nil
         }
 
-        plateCalculatorTarget = PlateCalculatorTarget(
+        activeSheet = .plateCalculator(PlateCalculatorTarget(
             initialWeightKg: initialWeight,
             exerciseName: exerciseDetail.exercise.name,
             defaultBarWeightOverride: barOverride,
             targetSet: chosenSet
-        )
+        ))
     }
 
     private func dismissKeyboard() {

@@ -85,16 +85,22 @@ struct RootTabView: View {
                 .tint(themeManager.preset.accentColor)
                 .preferredColorScheme(themeManager.appearance.colorScheme)
         }
-        .sheet(isPresented: $activeCardioManager.isPresentingSheet) {
-            LiveCardioTimerView()
-                .tint(themeManager.preset.accentColor)
-                .preferredColorScheme(themeManager.appearance.colorScheme)
-        }
-        .sheet(item: $activeWorkoutManager.lastCompletedRecap) { recap in
-            WorkoutRecapSheetView(recap: recap)
-                .tint(themeManager.preset.accentColor)
-                .preferredColorScheme(themeManager.appearance.colorScheme)
-        }
+        .background(
+            Color.clear
+                .sheet(isPresented: $activeCardioManager.isPresentingSheet) {
+                    LiveCardioTimerView()
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                }
+        )
+        .background(
+            Color.clear
+                .sheet(item: $activeWorkoutManager.lastCompletedRecap) { recap in
+                    WorkoutRecapSheetView(recap: recap)
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                }
+        )
         .onChange(of: activeWorkoutManager.hasActiveWorkout) { isActive in
             if !isActive {
                 restTimerManager.skip()

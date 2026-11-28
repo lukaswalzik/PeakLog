@@ -4,6 +4,7 @@ struct HistoryListView: View {
     @EnvironmentObject private var historyStore: HistoryStore
     @EnvironmentObject private var gymStore: GymStore
     @EnvironmentObject private var cardioStore: CardioStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
     enum HistoryMode: String, CaseIterable, Identifiable {
         case strength = "Kraft"
@@ -15,14 +16,27 @@ struct HistoryListView: View {
 
     @State private var selectedMode: HistoryMode = .strength
     @State private var selectedGymFilterId: String? = nil
+    @State private var searchText: String = ""
     @State private var workoutToDelete: WorkoutDetail? = nil
+    @State private var workoutToEdit: WorkoutDetail? = nil
     @State private var isShowingCalendar: Bool = false
 
     private var filteredWorkouts: [WorkoutDetail] {
-        guard let gymId = selectedGymFilterId else {
-            return historyStore.completedWorkouts
+        var result = historyStore.completedWorkouts
+        if let gymId = selectedGymFilterId {
+            result = result.filter { $0.workout.gymId == gymId }
         }
-        return historyStore.completedWorkouts.filter { $0.workout.gymId == gymId }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !query.isEmpty {
+            result = result.filter { detail in
+                if detail.workout.name.lowercased().contains(query) { return true }
+                if let gym = detail.gymName?.lowercased(), gym.contains(query) { return true }
+                if let notes = detail.workout.notes?.lowercased(), notes.contains(query) { return true }
+                if detail.exercises.contains(where: { $0.exercise.name.lowercased().contains(query) }) { return true }
+                return false
+            }
+        }
+        return result
     }
 
     var body: some View {
@@ -60,6 +74,7 @@ struct HistoryListView: View {
                 }
             }
             .navigationTitle("Verlauf")
+            .searchable(text: $searchText, prompt: "Workout, Übung oder Gym suchen")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
@@ -71,6 +86,11 @@ struct HistoryListView: View {
                     }
                     .accessibilityLabel("Trainingskalender")
                 }
+            }
+            .sheet(item: $workoutToEdit) { detail in
+                EditCompletedWorkoutView(detail: detail)
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
             }
             .alert(
                 "Workout löschen?",
@@ -132,10 +152,12 @@ struct HistoryListView: View {
         if filteredWorkouts.isEmpty {
             EmptyStateView(
                 systemImage: "clock.arrow.circlepath",
-                title: "Noch kein Verlauf",
-                message: selectedGymFilterId == nil
-                    ? "Sobald du dein erstes Workout abschließt, erscheint es hier mit Dauer, Volumen und Sätzen."
-                    : "Für dieses Gym wurden noch keine Workouts abgeschlossen."
+                title: searchText.isEmpty ? "Noch kein Verlauf" : "Keine Treffer",
+                message: !searchText.isEmpty
+                    ? "Für „\(searchText)“ wurden keine abgeschlossenen Trainings gefunden."
+                    : (selectedGymFilterId == nil
+                        ? "Sobald du dein erstes Workout abschließt, erscheint es hier mit Dauer, Volumen und Sätzen."
+                        : "Für dieses Gym wurden noch keine Workouts abgeschlossen.")
             )
         } else {
             List {
@@ -152,6 +174,12 @@ struct HistoryListView: View {
                         } label: {
                             Label("Löschen", systemImage: "trash")
                         }
+                        Button {
+                            workoutToEdit = detail
+                        } label: {
+                            Label("Bearbeiten", systemImage: "pencil")
+                        }
+                        .tint(.blue)
                     }
                 }
             }

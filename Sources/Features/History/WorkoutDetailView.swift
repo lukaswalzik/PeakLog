@@ -10,22 +10,28 @@ struct WorkoutDetailView: View {
 
     let detail: WorkoutDetail
 
-    private enum CardioSheet: Identifiable {
-        case addManual
-        case edit(CardioSession)
+    private enum ActiveDetailSheet: Identifiable {
+        case editWorkout
+        case addCardioManual
+        case editCardio(CardioSession)
 
         var id: String {
             switch self {
-            case .addManual: return "add-manual"
-            case .edit(let session): return "edit-\(session.id)"
+            case .editWorkout: return "edit-workout"
+            case .addCardioManual: return "add-cardio-manual"
+            case .editCardio(let session): return "edit-cardio-\(session.id)"
             }
         }
     }
 
     @State private var isShowingDeleteAlert: Bool = false
     @State private var cardioToDelete: CardioSession? = nil
-    @State private var activeCardioSheet: CardioSheet? = nil
+    @State private var activeSheet: ActiveDetailSheet? = nil
     @State private var heartRateSamples: [WorkoutHeartRateSample] = []
+
+    private var currentDetail: WorkoutDetail {
+        historyStore.completedWorkouts.first(where: { $0.id == detail.id }) ?? detail
+    }
 
     private struct HRChartPoint: Identifiable {
         let id: Int
@@ -34,18 +40,18 @@ struct WorkoutDetailView: View {
     }
 
     private var linkedCardioSessions: [CardioSession] {
-        cardioStore.sessions(forWorkoutId: detail.id)
+        cardioStore.sessions(forWorkoutId: currentDetail.id)
     }
 
     private var sameDayStandaloneCardio: [CardioSession] {
         cardioStore.standaloneSessions.filter {
-            Calendar.current.isDate($0.startedAt, inSameDayAs: detail.workout.startedAt)
+            Calendar.current.isDate($0.startedAt, inSameDayAs: currentDetail.workout.startedAt)
         }
     }
 
     private var strengthDurationSeconds: Int {
-        let end = detail.workout.finishedAt ?? detail.workout.startedAt
-        return max(0, Int(end.timeIntervalSince(detail.workout.startedAt)))
+        let end = currentDetail.workout.finishedAt ?? currentDetail.workout.startedAt
+        return max(0, Int(end.timeIntervalSince(currentDetail.workout.startedAt)))
     }
 
     private var totalCardioSeconds: Int {
@@ -54,23 +60,23 @@ struct WorkoutDetailView: View {
 
     private var durationText: String {
         let totalSecs = strengthDurationSeconds + totalCardioSeconds
-        let end = detail.workout.startedAt.addingTimeInterval(TimeInterval(totalSecs))
-        return Formatters.elapsedDuration(from: detail.workout.startedAt, to: end)
+        let end = currentDetail.workout.startedAt.addingTimeInterval(TimeInterval(totalSecs))
+        return Formatters.elapsedDuration(from: currentDetail.workout.startedAt, to: end)
     }
 
     private var resolvedAvgHR: Int? {
-        if let avg = detail.workout.avgHeartRate { return avg }
+        if let avg = currentDetail.workout.avgHeartRate { return avg }
         guard !heartRateSamples.isEmpty else { return nil }
         let sum = heartRateSamples.reduce(0) { $0 + $1.bpm }
         return Int((Double(sum) / Double(heartRateSamples.count)).rounded())
     }
 
     private var resolvedMaxHR: Int? {
-        detail.workout.maxHeartRate ?? heartRateSamples.map { $0.bpm }.max()
+        currentDetail.workout.maxHeartRate ?? heartRateSamples.map { $0.bpm }.max()
     }
 
     private var resolvedMinHR: Int? {
-        detail.workout.minHeartRate ?? heartRateSamples.map { $0.bpm }.min()
+        currentDetail.workout.minHeartRate ?? heartRateSamples.map { $0.bpm }.min()
     }
 
     private var hasHeartRateData: Bool {
@@ -144,14 +150,14 @@ struct WorkoutDetailView: View {
                         .padding(.horizontal, 4)
                     }
 
-                    if detail.exercises.isEmpty {
+                    if currentDetail.exercises.isEmpty {
                         EmptyStateView(
                             systemImage: "dumbbell",
                             title: "Keine abgeschlossenen Sätze",
                             message: "In diesem Workout wurden keine Sätze abgeschlossen."
                         )
                     } else {
-                        ForEach(detail.exercises) { exerciseDetail in
+                        ForEach(currentDetail.exercises) { exerciseDetail in
                             exerciseCard(exerciseDetail)
                         }
                     }
@@ -160,10 +166,17 @@ struct WorkoutDetailView: View {
             .padding(16)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(detail.workout.name)
+        .navigationTitle(currentDetail.workout.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button {
+                    activeSheet = .editWorkout
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .accessibilityLabel("Workout bearbeiten")
+
                 Button(role: .destructive) {
                     isShowingDeleteAlert = true
                 } label: {
@@ -174,24 +187,28 @@ struct WorkoutDetailView: View {
             }
         }
         .onAppear {
-            heartRateSamples = historyStore.fetchHeartRateSamples(forWorkoutId: detail.id)
+            heartRateSamples = historyStore.fetchHeartRateSamples(forWorkoutId: currentDetail.id)
         }
-        .sheet(item: $activeCardioSheet) { sheet in
+        .sheet(item: $activeSheet) { sheet in
             switch sheet {
-            case .addManual:
+            case .editWorkout:
+                EditCompletedWorkoutView(detail: currentDetail)
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .addCardioManual:
                 CardioFormView(
                     prefilledSession: CardioSession(
                         activityType: .walking,
-                        startedAt: detail.workout.finishedAt ?? detail.workout.startedAt,
+                        startedAt: currentDetail.workout.finishedAt ?? currentDetail.workout.startedAt,
                         durationSeconds: 1200
                     ),
-                    defaultWorkoutId: detail.id
+                    defaultWorkoutId: currentDetail.id
                 ) { session in
                     cardioStore.save(session)
                 }
                 .tint(themeManager.preset.accentColor)
                 .preferredColorScheme(themeManager.appearance.colorScheme)
-            case .edit(let session):
+            case .editCardio(let session):
                 CardioFormView(existingSession: session) { updated in
                     cardioStore.save(updated)
                 }
@@ -201,7 +218,7 @@ struct WorkoutDetailView: View {
         }
         .alert("Workout löschen?", isPresented: $isShowingDeleteAlert) {
             Button("Löschen", role: .destructive) {
-                historyStore.deleteWorkout(id: detail.id)
+                historyStore.deleteWorkout(id: currentDetail.id)
                 dismiss()
             }
             Button("Abbrechen", role: .cancel) {}
@@ -231,11 +248,11 @@ struct WorkoutDetailView: View {
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(Formatters.workoutDate(detail.workout.startedAt))
+                Text(Formatters.workoutDate(currentDetail.workout.startedAt))
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                 Spacer()
-                if let gymName = detail.gymName {
+                if let gymName = currentDetail.gymName {
                     HStack(spacing: 4) {
                         Image(systemName: "mappin.and.ellipse")
                             .font(.caption2)
@@ -253,8 +270,8 @@ struct WorkoutDetailView: View {
 
             HStack(spacing: 12) {
                 MetricTile(title: linkedCardioSessions.isEmpty ? "Dauer" : "Gesamtdauer", value: durationText)
-                MetricTile(title: "Sätze", value: "\(detail.completedSetCount)")
-                MetricTile(title: "Volumen", value: "\(Formatters.weight(detail.totalVolumeKg)) kg")
+                MetricTile(title: "Sätze", value: "\(currentDetail.completedSetCount)")
+                MetricTile(title: "Volumen", value: "\(Formatters.weight(currentDetail.totalVolumeKg)) kg")
             }
 
             if !linkedCardioSessions.isEmpty {
@@ -270,7 +287,7 @@ struct WorkoutDetailView: View {
                 .foregroundColor(.green)
             }
 
-            if let notes = detail.workout.notes, !notes.isEmpty {
+            if let notes = currentDetail.workout.notes, !notes.isEmpty {
                 Divider()
                 Text(notes)
                     .font(.subheadline)
@@ -298,17 +315,17 @@ struct WorkoutDetailView: View {
                 Menu {
                     Button {
                         if activeCardioManager.hasActiveSession {
-                            activeCardioManager.linkedWorkoutId = detail.id
+                            activeCardioManager.linkedWorkoutId = currentDetail.id
                             activeCardioManager.isPresentingSheet = true
                         } else {
-                            activeCardioManager.start(linkedWorkoutId: detail.id)
+                            activeCardioManager.start(linkedWorkoutId: currentDetail.id)
                         }
                     } label: {
                         Label("Live Cardio-Timer starten", systemImage: "stopwatch.fill")
                     }
 
                     Button {
-                        activeCardioSheet = .addManual
+                        activeSheet = .addCardioManual
                     } label: {
                         Label("Cardio manuell eintragen", systemImage: "plus.circle")
                     }
@@ -317,7 +334,7 @@ struct WorkoutDetailView: View {
                         Divider()
                         ForEach(sameDayStandaloneCardio) { existing in
                             Button {
-                                cardioStore.linkSession(existing, toWorkoutId: detail.id)
+                                cardioStore.linkSession(existing, toWorkoutId: currentDetail.id)
                             } label: {
                                 Label(
                                     "Verknüpfen: \(existing.activityType.displayName) (\(max(1, existing.durationSeconds / 60)) Min)",
@@ -381,7 +398,7 @@ struct WorkoutDetailView: View {
 
                 Menu {
                     Button {
-                        activeCardioSheet = .edit(session)
+                        activeSheet = .editCardio(session)
                     } label: {
                         Label("Bearbeiten", systemImage: "pencil")
                     }
@@ -450,7 +467,7 @@ struct WorkoutDetailView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture {
-            activeCardioSheet = .edit(session)
+            activeSheet = .editCardio(session)
         }
     }
 
@@ -559,13 +576,16 @@ struct WorkoutDetailView: View {
 
     private func exerciseCard(_ item: WorkoutExerciseDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.exercise.name)
-                    .font(.headline)
-                    .foregroundColor(.accentColor)
-                Text("\(item.exercise.muscleGroup.displayName) · \(item.exercise.equipment.displayName)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+            HStack(spacing: 10) {
+                ExerciseThumbnailView(exercise: item.exercise, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.exercise.name)
+                        .font(.headline)
+                        .foregroundColor(.accentColor)
+                    Text("\(item.exercise.muscleGroup.displayName) · \(item.exercise.equipment.displayName)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
 
             Divider()
@@ -575,7 +595,7 @@ struct WorkoutDetailView: View {
                     Text(workoutSet.setType.shortBadge ?? "\(workoutSet.setOrder)")
                         .font(.caption)
                         .fontWeight(.semibold)
-                        .foregroundColor(workoutSet.setType == .warmup ? .orange : .primary)
+                        .foregroundColor(workoutSet.setType == .warmup ? .orange : (workoutSet.setType == .failure ? .red : .primary))
                         .frame(width: 26, height: 26)
                         .background(Color(uiColor: .tertiarySystemFill))
                         .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -583,6 +603,17 @@ struct WorkoutDetailView: View {
                     Text(setDescription(workoutSet))
                         .font(.subheadline)
                         .fontWeight(.medium)
+
+                    if let rir = workoutSet.rir {
+                        Text("RIR \(rir)")
+                            .font(.caption2)
+                            .fontWeight(.semibold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.12))
+                            .foregroundColor(.accentColor)
+                            .clipShape(Capsule())
+                    }
 
                     Spacer()
 

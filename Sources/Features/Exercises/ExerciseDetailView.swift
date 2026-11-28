@@ -6,14 +6,27 @@ import UIKit
 struct ExerciseDetailView: View {
     @EnvironmentObject private var exerciseStore: ExerciseStore
     @EnvironmentObject private var historyStore: HistoryStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
     let exercise: Exercise
 
+    private enum ActiveExerciseSheet: Identifiable {
+        case edit
+        case camera
+        case fullscreen(UIImage)
+
+        var id: String {
+            switch self {
+            case .edit: return "edit"
+            case .camera: return "camera"
+            case .fullscreen: return "fullscreen"
+            }
+        }
+    }
+
     @State private var stats: ExerciseStats = .empty
-    @State private var isShowingEditSheet: Bool = false
-    @State private var isShowingCamera: Bool = false
+    @State private var activeSheet: ActiveExerciseSheet? = nil
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
-    @State private var fullscreenImage: UIImage? = nil
 
     private var currentExercise: Exercise {
         exerciseStore.exercises.first(where: { $0.id == exercise.id }) ?? exercise
@@ -52,28 +65,24 @@ struct ExerciseDetailView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Bearbeiten") {
-                    isShowingEditSheet = true
+                    activeSheet = .edit
                 }
             }
         }
-        .sheet(isPresented: $isShowingEditSheet) {
-            ExerciseFormView(existingExercise: currentExercise) { updated in
-                exerciseStore.save(updated)
-            }
-        }
-        .sheet(isPresented: $isShowingCamera) {
-            CameraPickerView { captured in
-                saveNewPhoto(captured)
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { fullscreenImage != nil },
-                set: { if !$0 { fullscreenImage = nil } }
-            )
-        ) {
-            if let img = fullscreenImage {
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .edit:
+                ExerciseFormView(existingExercise: currentExercise) { updated in
+                    exerciseStore.save(updated)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .camera:
+                CameraPickerView { captured in
+                    saveNewPhoto(captured)
+                }
+                .ignoresSafeArea()
+            case .fullscreen(let img):
                 FullscreenImageView(image: img, caption: currentExercise.name)
             }
         }
@@ -101,7 +110,7 @@ struct ExerciseDetailView: View {
         VStack(spacing: 10) {
             if let image = exerciseImage {
                 Button {
-                    fullscreenImage = image
+                    activeSheet = .fullscreen(image)
                 } label: {
                     ZStack(alignment: .bottomTrailing) {
                         Group {
@@ -171,7 +180,7 @@ struct ExerciseDetailView: View {
 
                 if CameraPickerView.isAvailable {
                     Button {
-                        isShowingCamera = true
+                        activeSheet = .camera
                     } label: {
                         Label("Kamera", systemImage: "camera.fill")
                             .font(.caption)

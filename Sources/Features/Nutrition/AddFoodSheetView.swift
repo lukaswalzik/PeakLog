@@ -3,6 +3,7 @@ import SwiftUI
 struct AddFoodSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var nutritionStore: NutritionStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
     enum SourceTab: String, CaseIterable, Identifiable {
         case local = "Lebensmittel"
@@ -10,6 +11,26 @@ struct AddFoodSheetView: View {
         case online = "Online"
 
         var id: String { rawValue }
+    }
+
+    private enum ActiveAddFoodSheet: Identifiable {
+        case scanner
+        case customFoodForm
+        case createMeal
+        case editMeal(SavedMealWithItems)
+        case logMeal(SavedMealWithItems)
+        case logFood(FoodItem)
+
+        var id: String {
+            switch self {
+            case .scanner: return "scanner"
+            case .customFoodForm: return "custom-food"
+            case .createMeal: return "create-meal"
+            case .editMeal(let m): return "edit-meal-\(m.id)"
+            case .logMeal(let m): return "log-meal-\(m.id)"
+            case .logFood(let f): return "log-food-\(f.id)"
+            }
+        }
     }
 
     let initialMealType: MealType
@@ -25,16 +46,9 @@ struct AddFoodSheetView: View {
     @State private var isSearchingOnline: Bool = false
     @State private var onlineError: String? = nil
 
-    @State private var isShowingScanner: Bool = false
     @State private var isLookingUpBarcode: Bool = false
-    @State private var isShowingCustomFoodForm: Bool = false
     @State private var notFoundBarcode: String? = nil
-
-    @State private var isShowingCreateMeal: Bool = false
-    @State private var editingMeal: SavedMealWithItems? = nil
-    @State private var selectedMealForLogging: SavedMealWithItems? = nil
-
-    @State private var selectedFoodForLogging: FoodItem? = nil
+    @State private var activeSheet: ActiveAddFoodSheet? = nil
 
     init(initialMealType: MealType, startWithScanner: Bool = false) {
         self.initialMealType = initialMealType
@@ -74,7 +88,7 @@ struct AddFoodSheetView: View {
 
                     HStack(spacing: 10) {
                         Button {
-                            isShowingScanner = true
+                            activeSheet = .scanner
                         } label: {
                             Label("Barcode", systemImage: "barcode.viewfinder")
                                 .font(.subheadline)
@@ -86,7 +100,7 @@ struct AddFoodSheetView: View {
 
                         Button {
                             notFoundBarcode = nil
-                            isShowingCustomFoodForm = true
+                            activeSheet = .customFoodForm
                         } label: {
                             Label("Eigenes", systemImage: "plus.circle")
                                 .font(.subheadline)
@@ -192,55 +206,69 @@ struct AddFoodSheetView: View {
             }
             .onAppear {
                 if startWithScanner {
-                    isShowingScanner = true
+                    activeSheet = .scanner
                 }
             }
-            .sheet(isPresented: $isShowingScanner) {
-                BarcodeScannerView { code in
-                    handleScannedBarcode(code)
-                }
-            }
-            .sheet(isPresented: $isShowingCustomFoodForm) {
-                CustomFoodFormView(prefilledBarcode: notFoundBarcode) { newFood in
-                    nutritionStore.saveFoodItem(newFood)
-                    selectedFoodForLogging = newFood
-                }
-            }
-            .sheet(isPresented: $isShowingCreateMeal) {
-                SavedMealEditorView { meal, items in
-                    nutritionStore.saveSavedMeal(meal, items: items)
-                }
-            }
-            .sheet(item: $editingMeal) { meal in
-                SavedMealEditorView(existingMeal: meal) { updatedMeal, items in
-                    nutritionStore.saveSavedMeal(updatedMeal, items: items)
-                }
-            }
-            .sheet(item: $selectedMealForLogging) { meal in
-                SavedMealLogSheet(meal: meal, mealType: selectedMealType) { multiplier in
-                    nutritionStore.logSavedMeal(meal, mealType: selectedMealType, multiplier: multiplier)
-                    dismiss()
-                }
-            }
-            .sheet(item: $selectedFoodForLogging) { food in
-                PortionLogSheet(
-                    food: food,
-                    mealType: selectedMealType,
-                    initialGrams: food.servingSizeGrams
-                ) { grams in
-                    nutritionStore.logFood(food, mealType: selectedMealType, grams: grams)
-                    dismiss()
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .scanner:
+                    BarcodeScannerView { code in
+                        handleScannedBarcode(code)
+                    }
+                case .customFoodForm:
+                    CustomFoodFormView(prefilledBarcode: notFoundBarcode) { newFood in
+                        nutritionStore.saveFoodItem(newFood)
+                        notFoundBarcode = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            activeSheet = .logFood(newFood)
+                        }
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .createMeal:
+                    SavedMealEditorView { meal, items in
+                        nutritionStore.saveSavedMeal(meal, items: items)
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .editMeal(let meal):
+                    SavedMealEditorView(existingMeal: meal) { updatedMeal, items in
+                        nutritionStore.saveSavedMeal(updatedMeal, items: items)
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .logMeal(let meal):
+                    SavedMealLogSheet(meal: meal, mealType: selectedMealType) { multiplier in
+                        nutritionStore.logSavedMeal(meal, mealType: selectedMealType, multiplier: multiplier)
+                        dismiss()
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .logFood(let food):
+                    PortionLogSheet(
+                        food: food,
+                        mealType: selectedMealType,
+                        initialGrams: food.servingSizeGrams
+                    ) { grams in
+                        nutritionStore.logFood(food, mealType: selectedMealType, grams: grams)
+                        dismiss()
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
                 }
             }
             .alert(
                 "Produkt nicht gefunden",
                 isPresented: Binding(
-                    get: { notFoundBarcode != nil && !isShowingCustomFoodForm },
+                    get: {
+                        if case .customFoodForm = activeSheet { return false }
+                        return notFoundBarcode != nil
+                    },
                     set: { if !$0 { notFoundBarcode = nil } }
                 )
             ) {
                 Button("Selbst anlegen") {
-                    isShowingCustomFoodForm = true
+                    activeSheet = .customFoodForm
                 }
                 Button("Abbrechen", role: .cancel) {
                     notFoundBarcode = nil
@@ -283,7 +311,7 @@ struct AddFoodSheetView: View {
                         item: item,
                         isFavorite: item.isFavorite,
                         onSelect: {
-                            selectedFoodForLogging = item
+                            activeSheet = .logFood(item)
                         },
                         onToggleFavorite: {
                             nutritionStore.toggleFavorite(for: item)
@@ -298,7 +326,7 @@ struct AddFoodSheetView: View {
     private var savedMealsList: some View {
         VStack(spacing: 0) {
             Button {
-                isShowingCreateMeal = true
+                activeSheet = .createMeal
             } label: {
                 Label("Neue Mahlzeit zusammenstellen", systemImage: "plus.circle.fill")
                     .font(.subheadline)
@@ -319,7 +347,7 @@ struct AddFoodSheetView: View {
                 List {
                     ForEach(filteredSavedMeals) { saved in
                         Button {
-                            selectedMealForLogging = saved
+                            activeSheet = .logMeal(saved)
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -353,7 +381,7 @@ struct AddFoodSheetView: View {
                                 Label("Löschen", systemImage: "trash")
                             }
                             Button {
-                                editingMeal = saved
+                                activeSheet = .editMeal(saved)
                             } label: {
                                 Label("Bearbeiten", systemImage: "pencil")
                             }
@@ -400,7 +428,7 @@ struct AddFoodSheetView: View {
                         item: item,
                         isFavorite: isFav,
                         onSelect: {
-                            selectedFoodForLogging = item
+                            activeSheet = .logFood(item)
                         },
                         onToggleFavorite: {
                             nutritionStore.toggleFavorite(for: item)
@@ -437,7 +465,9 @@ struct AddFoodSheetView: View {
 
     private func handleScannedBarcode(_ code: String) {
         if let local = nutritionStore.findLocalFood(byBarcode: code) {
-            selectedFoodForLogging = local
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                activeSheet = .logFood(local)
+            }
             return
         }
 
@@ -448,7 +478,9 @@ struct AddFoodSheetView: View {
                 await MainActor.run {
                     isLookingUpBarcode = false
                     nutritionStore.saveFoodItem(product)
-                    selectedFoodForLogging = product
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        activeSheet = .logFood(product)
+                    }
                 }
             } catch {
                 await MainActor.run {

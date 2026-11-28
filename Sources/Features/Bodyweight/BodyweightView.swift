@@ -4,6 +4,7 @@ import UIKit
 
 struct BodyweightView: View {
     @EnvironmentObject private var bodyweightStore: BodyweightStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
     enum ChartRange: String, CaseIterable, Identifiable {
         case days30 = "30T"
@@ -13,11 +14,24 @@ struct BodyweightView: View {
         var id: String { rawValue }
     }
 
+    private enum ActiveBodyweightSheet: Identifiable {
+        case add
+        case edit(BodyweightEntryWithPhotos)
+        case compare
+        case fullscreen(UIImage, String)
+
+        var id: String {
+            switch self {
+            case .add: return "add"
+            case .edit(let item): return "edit-\(item.id)"
+            case .compare: return "compare"
+            case .fullscreen(_, let cap): return "fullscreen-\(cap)"
+            }
+        }
+    }
+
     @State private var selectedRange: ChartRange = .days90
-    @State private var isShowingAddSheet: Bool = false
-    @State private var editingEntry: BodyweightEntryWithPhotos? = nil
-    @State private var isShowingCompareSheet: Bool = false
-    @State private var fullscreenPhoto: (image: UIImage, caption: String)? = nil
+    @State private var activeSheet: ActiveBodyweightSheet? = nil
 
     private var chartEntries: [BodyweightEntry] {
         let ascending = bodyweightStore.entries.map { $0.entry }.reversed()
@@ -59,7 +73,7 @@ struct BodyweightView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
-                    isShowingAddSheet = true
+                    activeSheet = .add
                 } label: {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
@@ -67,29 +81,28 @@ struct BodyweightView: View {
                 .accessibilityLabel("Gewicht eintragen")
             }
         }
-        .sheet(isPresented: $isShowingAddSheet) {
-            BodyweightFormView(
-                suggestedWeightKg: bodyweightStore.latestEntry?.entry.weightKg
-            ) { entry, photos, removed in
-                bodyweightStore.saveEntry(entry, photos: photos, removedFilenames: removed)
-            }
-        }
-        .sheet(item: $editingEntry) { item in
-            BodyweightFormView(existingEntry: item) { entry, photos, removed in
-                bodyweightStore.saveEntry(entry, photos: photos, removedFilenames: removed)
-            }
-        }
-        .sheet(isPresented: $isShowingCompareSheet) {
-            PhotoCompareView(timeline: bodyweightStore.allPhotosTimeline)
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { fullscreenPhoto != nil },
-                set: { if !$0 { fullscreenPhoto = nil } }
-            )
-        ) {
-            if let photo = fullscreenPhoto {
-                FullscreenImageView(image: photo.image, caption: photo.caption)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .add:
+                BodyweightFormView(
+                    suggestedWeightKg: bodyweightStore.latestEntry?.entry.weightKg
+                ) { entry, photos, removed in
+                    bodyweightStore.saveEntry(entry, photos: photos, removedFilenames: removed)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .edit(let item):
+                BodyweightFormView(existingEntry: item) { entry, photos, removed in
+                    bodyweightStore.saveEntry(entry, photos: photos, removedFilenames: removed)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .compare:
+                PhotoCompareView(timeline: bodyweightStore.allPhotosTimeline)
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .fullscreen(let image, let caption):
+                FullscreenImageView(image: image, caption: caption)
             }
         }
     }
@@ -189,7 +202,7 @@ struct BodyweightView: View {
                 Spacer()
                 if bodyweightStore.allPhotosTimeline.count >= 2 {
                     Button {
-                        isShowingCompareSheet = true
+                        activeSheet = .compare
                     } label: {
                         Label("Vergleichen", systemImage: "square.split.2x1")
                             .font(.caption)
@@ -211,7 +224,7 @@ struct BodyweightView: View {
                         ForEach(bodyweightStore.allPhotosTimeline) { item in
                             if let image = MediaStorage.shared.loadImage(filename: item.photo.imageFilename, in: .bodyweight) {
                                 Button {
-                                    fullscreenPhoto = (image, item.labelText)
+                                    activeSheet = .fullscreen(image, item.labelText)
                                 } label: {
                                     ZStack(alignment: .bottomLeading) {
                                         Image(uiImage: image)
@@ -254,7 +267,7 @@ struct BodyweightView: View {
                     .font(.headline)
                 Spacer()
                 Button {
-                    isShowingAddSheet = true
+                    activeSheet = .add
                 } label: {
                     Label("Hinzufügen", systemImage: "plus")
                         .font(.caption)
@@ -269,7 +282,7 @@ struct BodyweightView: View {
                     message: "Starte dein Körpergewichtstracking mit deinem heutigen Gewicht und optionalen Fotos.",
                     actionTitle: "Ersten Eintrag anlegen"
                 ) {
-                    isShowingAddSheet = true
+                    activeSheet = .add
                 }
             } else {
                 ForEach(bodyweightStore.entries) { item in
@@ -287,7 +300,7 @@ struct BodyweightView: View {
 
                             Menu {
                                 Button {
-                                    editingEntry = item
+                                    activeSheet = .edit(item)
                                 } label: {
                                     Label("Bearbeiten", systemImage: "pencil")
                                 }
@@ -315,7 +328,7 @@ struct BodyweightView: View {
                                     if let img = MediaStorage.shared.loadImage(filename: photo.imageFilename, in: .bodyweight) {
                                         Button {
                                             let cap = "\(Formatters.weight(item.entry.weightKg)) kg · \(Formatters.shortDate(item.entry.recordedAt))"
-                                            fullscreenPhoto = (img, cap)
+                                            activeSheet = .fullscreen(img, cap)
                                         } label: {
                                             Image(uiImage: img)
                                                 .resizable()

@@ -883,6 +883,51 @@ extension AppDatabase {
         }
     }
 
+    func saveEditedCompletedWorkout(
+        workoutId: String,
+        name: String,
+        startedAt: Date,
+        finishedAt: Date,
+        gymId: String?,
+        notes: String?,
+        exercises: [(workoutExercise: WorkoutExercise, sets: [WorkoutSet])]
+    ) throws {
+        try dbWriter.write { db in
+            guard var workout = try Workout.fetchOne(db, key: workoutId) else { return }
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            workout.name = trimmedName.isEmpty ? workout.name : trimmedName
+            workout.startedAt = startedAt
+            workout.finishedAt = max(startedAt.addingTimeInterval(60), finishedAt)
+            workout.gymId = gymId
+            let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+            workout.notes = (trimmedNotes?.isEmpty ?? true) ? nil : trimmedNotes
+            try workout.update(db)
+
+            // Replace workout_exercises & workout_sets cleanly (CASCADE deletes old sets)
+            try WorkoutExercise
+                .filter(WorkoutExercise.Columns.workoutId == workoutId)
+                .deleteAll(db)
+
+            for (exerciseIdx, item) in exercises.enumerated() {
+                var we = item.workoutExercise
+                we.workoutId = workoutId
+                we.sortOrder = exerciseIdx
+                try we.insert(db)
+
+                for (setIdx, rawSet) in item.sets.enumerated() {
+                    var ws = rawSet
+                    ws.workoutExerciseId = we.id
+                    ws.setOrder = setIdx + 1
+                    ws.isCompleted = true
+                    if ws.completedAt == nil {
+                        ws.completedAt = workout.finishedAt
+                    }
+                    try ws.insert(db)
+                }
+            }
+        }
+    }
+
     static func fetchExerciseStats(exerciseId: String, in db: Database) throws -> ExerciseStats {
         let rows = try Row.fetchAll(
             db,

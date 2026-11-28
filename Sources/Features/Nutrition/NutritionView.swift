@@ -7,19 +7,35 @@ struct NutritionView: View {
     @EnvironmentObject private var wellnessStore: WellnessStore
     @EnvironmentObject private var historyStore: HistoryStore
     @EnvironmentObject private var cardioStore: CardioStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
-    @State private var addSheetMeal: MealType? = nil
-    @State private var openScannerDirectly: Bool = false
-    @State private var isShowingGoalsSheet: Bool = false
-    @State private var isShowingAdaptiveTDEE: Bool = false
-    @State private var isShowingMacroHelper: Bool = false
-    @State private var isShowingAIScanner: Bool = false
-    @State private var openAIScannerCamera: Bool = false
-    @State private var isShowingRecipeChef: Bool = false
-    @State private var isShowingDayTemplates: Bool = false
+    private enum ActiveNutritionSheet: Identifiable {
+        case addFood(MealType, startWithScanner: Bool)
+        case goals
+        case adaptiveTDEE
+        case aiScanner(autoOpenCamera: Bool)
+        case recipeChef
+        case dayTemplates
+        case macroHelper
+        case saveMealTemplate(MealType)
+
+        var id: String {
+            switch self {
+            case .addFood(let m, let s): return "add-\(m.rawValue)-\(s)"
+            case .goals: return "goals"
+            case .adaptiveTDEE: return "tdee"
+            case .aiScanner(let cam): return "ai-scanner-\(cam)"
+            case .recipeChef: return "recipe-chef"
+            case .dayTemplates: return "day-templates"
+            case .macroHelper: return "macro-helper"
+            case .saveMealTemplate(let m): return "save-meal-\(m.rawValue)"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActiveNutritionSheet? = nil
     @State private var showMicrosExpanded: Bool = false
     @State private var showWeeklyTrendExpanded: Bool = false
-    @State private var mealToSaveAsTemplate: MealType? = nil
     @State private var isShowingAddSupplementAlert: Bool = false
     @State private var newSupplementName: String = ""
     @State private var newSupplementDosage: String = ""
@@ -93,7 +109,7 @@ struct NutritionView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button {
-                        isShowingGoalsSheet = true
+                        activeSheet = .goals
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                     }
@@ -103,8 +119,7 @@ struct NutritionView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 14) {
                         Button {
-                            openAIScannerCamera = true
-                            isShowingAIScanner = true
+                            activeSheet = .aiScanner(autoOpenCamera: true)
                         } label: {
                             Image(systemName: "camera.viewfinder")
                                 .font(.title3)
@@ -112,8 +127,7 @@ struct NutritionView: View {
                         .accessibilityLabel("Mahlzeit fotografieren (KI)")
 
                         Button {
-                            openScannerDirectly = true
-                            addSheetMeal = defaultMealForCurrentHour()
+                            activeSheet = .addFood(defaultMealForCurrentHour(), startWithScanner: true)
                         } label: {
                             Image(systemName: "barcode.viewfinder")
                                 .font(.title3)
@@ -122,58 +136,64 @@ struct NutritionView: View {
                     }
                 }
             }
-            .sheet(item: $addSheetMeal) { meal in
-                AddFoodSheetView(
-                    initialMealType: meal,
-                    startWithScanner: openScannerDirectly
-                )
-                .onDisappear {
-                    openScannerDirectly = false
-                }
-            }
-            .sheet(isPresented: $isShowingGoalsSheet) {
-                NutritionGoalsView(initialGoals: nutritionStore.goals)
-            }
-            .sheet(isPresented: $isShowingAdaptiveTDEE) {
-                AdaptiveTDEESheetView()
-            }
-            .sheet(isPresented: $isShowingAIScanner) {
-                AIMealScannerSheetView(
-                    initialMealType: defaultMealForCurrentHour(),
-                    autoOpenCamera: openAIScannerCamera
-                )
-                .onDisappear {
-                    openAIScannerCamera = false
-                }
-            }
-            .sheet(isPresented: $isShowingRecipeChef) {
-                AIRecipeChefSheetView(
-                    remainingCalories: remainingCalories,
-                    remainingProtein: goals.targetProteinGrams - Int(round(totals.protein)),
-                    remainingCarbs: effectiveTargetCarbs - Int(round(totals.carbs)),
-                    remainingFat: goals.targetFatGrams - Int(round(totals.fat)),
-                    defaultMealType: defaultMealForCurrentHour()
-                )
-            }
-            .sheet(isPresented: $isShowingDayTemplates) {
-                DayTemplatesSheetView()
-            }
-            .sheet(isPresented: $isShowingMacroHelper) {
-                MacroHelperSheetView(
-                    remainingCalories: remainingCalories,
-                    remainingProtein: goals.targetProteinGrams - Int(round(totals.protein)),
-                    remainingCarbs: effectiveTargetCarbs - Int(round(totals.carbs)),
-                    remainingFat: goals.targetFatGrams - Int(round(totals.fat)),
-                    defaultMealType: defaultMealForCurrentHour()
-                )
-            }
-            .sheet(item: $mealToSaveAsTemplate) { meal in
-                let logged = nutritionStore.entries(for: meal)
-                SavedMealEditorView(
-                    prefilledName: "Mein \(meal.displayName)",
-                    prefilledIngredients: logged.map { ($0.food, $0.entry.grams) }
-                ) { savedMeal, items in
-                    nutritionStore.saveSavedMeal(savedMeal, items: items)
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .addFood(let meal, let startScanner):
+                    AddFoodSheetView(
+                        initialMealType: meal,
+                        startWithScanner: startScanner
+                    )
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .goals:
+                    NutritionGoalsView(initialGoals: nutritionStore.goals)
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .adaptiveTDEE:
+                    AdaptiveTDEESheetView()
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .aiScanner(let autoOpenCamera):
+                    AIMealScannerSheetView(
+                        initialMealType: defaultMealForCurrentHour(),
+                        autoOpenCamera: autoOpenCamera
+                    )
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .recipeChef:
+                    AIRecipeChefSheetView(
+                        remainingCalories: remainingCalories,
+                        remainingProtein: goals.targetProteinGrams - Int(round(totals.protein)),
+                        remainingCarbs: effectiveTargetCarbs - Int(round(totals.carbs)),
+                        remainingFat: goals.targetFatGrams - Int(round(totals.fat)),
+                        defaultMealType: defaultMealForCurrentHour()
+                    )
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .dayTemplates:
+                    DayTemplatesSheetView()
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .macroHelper:
+                    MacroHelperSheetView(
+                        remainingCalories: remainingCalories,
+                        remainingProtein: goals.targetProteinGrams - Int(round(totals.protein)),
+                        remainingCarbs: effectiveTargetCarbs - Int(round(totals.carbs)),
+                        remainingFat: goals.targetFatGrams - Int(round(totals.fat)),
+                        defaultMealType: defaultMealForCurrentHour()
+                    )
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .saveMealTemplate(let meal):
+                    let logged = nutritionStore.entries(for: meal)
+                    SavedMealEditorView(
+                        prefilledName: "Mein \(meal.displayName)",
+                        prefilledIngredients: logged.map { ($0.food, $0.entry.grams) }
+                    ) { savedMeal, items in
+                        nutritionStore.saveSavedMeal(savedMeal, items: items)
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
                 }
             }
             .alert("Neues Supplement", isPresented: $isShowingAddSupplementAlert) {
@@ -296,7 +316,7 @@ struct NutritionView: View {
                     .buttonStyle(.plain)
                 } else {
                     Button {
-                        isShowingGoalsSheet = true
+                        activeSheet = .goals
                     } label: {
                         Text("Ziele")
                             .font(.caption)
@@ -334,8 +354,7 @@ struct NutritionView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    openAIScannerCamera = false
-                    isShowingAIScanner = true
+                    activeSheet = .aiScanner(autoOpenCamera: false)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "camera.viewfinder")
@@ -351,25 +370,25 @@ struct NutritionView: View {
 
                 Menu {
                     Button {
-                        isShowingRecipeChef = true
+                        activeSheet = .recipeChef
                     } label: {
                         Label("KI-Makro-Koch (Rezept-Idee)", systemImage: "flame.fill")
                     }
 
                     Button {
-                        isShowingMacroHelper = true
+                        activeSheet = .macroHelper
                     } label: {
                         Label("Was fehlt? (Makro-Helfer)", systemImage: "wand.and.stars")
                     }
 
                     Button {
-                        isShowingDayTemplates = true
+                        activeSheet = .dayTemplates
                     } label: {
                         Label("Tages-Vorlagen", systemImage: "doc.on.doc")
                     }
 
                     Button {
-                        isShowingAdaptiveTDEE = true
+                        activeSheet = .adaptiveTDEE
                     } label: {
                         Label("Adaptiver TDEE-Rechner", systemImage: "waveform.path.ecg")
                     }
@@ -613,8 +632,7 @@ struct NutritionView: View {
                             .foregroundColor(.secondary)
 
                         Button {
-                            openScannerDirectly = false
-                            addSheetMeal = meal
+                            activeSheet = .addFood(meal, startWithScanner: false)
                         } label: {
                             Image(systemName: "plus.circle.fill")
                                 .font(.title3)
@@ -668,7 +686,7 @@ struct NutritionView: View {
 
                         Divider()
                         Button {
-                            mealToSaveAsTemplate = meal
+                            activeSheet = .saveMealTemplate(meal)
                         } label: {
                             Label("Als Vorlage-Mahlzeit speichern", systemImage: "bookmark.fill")
                                 .font(.caption)

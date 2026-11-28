@@ -14,8 +14,19 @@ struct CardioPlanEditorView: View {
     @State private var sessions: [CardioPlanSession]
     @State private var isActive: Bool
 
-    @State private var isShowingAddSession: Bool = false
-    @State private var editingSession: CardioPlanSession? = nil
+    private enum ActiveSessionSheet: Identifiable {
+        case add
+        case edit(CardioPlanSession)
+
+        var id: String {
+            switch self {
+            case .add: return "add-session"
+            case .edit(let s): return "edit-session-\(s.id)"
+            }
+        }
+    }
+
+    @State private var activeSessionSheet: ActiveSessionSheet? = nil
 
     init(existingPlan: CardioPlan? = nil, onSave: @escaping (CardioPlan) -> Void) {
         self.existingPlan = existingPlan
@@ -49,7 +60,7 @@ struct CardioPlanEditorView: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                             Button {
-                                isShowingAddSession = true
+                                activeSessionSheet = .add
                             } label: {
                                 Label("Erste Einheit hinzufügen", systemImage: "plus.circle.fill")
                             }
@@ -59,7 +70,7 @@ struct CardioPlanEditorView: View {
                     } else {
                         ForEach(sessions) { session in
                             Button {
-                                editingSession = session
+                                activeSessionSheet = .edit(session)
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: session.activityType.systemImage)
@@ -102,7 +113,7 @@ struct CardioPlanEditorView: View {
                         }
 
                         Button {
-                            isShowingAddSession = true
+                            activeSessionSheet = .add
                         } label: {
                             Label("Einheit hinzufügen", systemImage: "plus.circle")
                         }
@@ -139,15 +150,17 @@ struct CardioPlanEditorView: View {
                     .disabled(!canSave)
                 }
             }
-            .sheet(isPresented: $isShowingAddSession) {
-                CardioPlanSessionEditorView(nextSortOrder: sessions.count) { newSession in
-                    sessions.append(newSession)
-                }
-            }
-            .sheet(item: $editingSession) { session in
-                CardioPlanSessionEditorView(existingSession: session, nextSortOrder: session.sortOrder) { updated in
-                    if let idx = sessions.firstIndex(where: { $0.id == updated.id }) {
-                        sessions[idx] = updated
+            .sheet(item: $activeSessionSheet) { sheet in
+                switch sheet {
+                case .add:
+                    CardioPlanSessionEditorView(nextSortOrder: sessions.count) { newSession in
+                        sessions.append(newSession)
+                    }
+                case .edit(let session):
+                    CardioPlanSessionEditorView(existingSession: session, nextSortOrder: session.sortOrder) { updated in
+                        if let idx = sessions.firstIndex(where: { $0.id == updated.id }) {
+                            sessions[idx] = updated
+                        }
                     }
                 }
             }

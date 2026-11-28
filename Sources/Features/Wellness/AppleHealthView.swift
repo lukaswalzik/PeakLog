@@ -66,14 +66,17 @@ struct AppleHealthView: View {
                             }
 
                             if let source = heartRateReceiver.activeSource {
-                                Label("Quelle: \(source.displayName)", systemImage: source == .appleHealth ? "heart.text.square.fill" : "antenna.radiowaves.left.and.right")
-                                    .font(.caption2)
-                                    .fontWeight(.semibold)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(Color.green.opacity(0.15))
-                                    .foregroundColor(.green)
-                                    .clipShape(Capsule())
+                                HStack(spacing: 4) {
+                                    Image(systemName: source == .appleHealth ? "heart.text.square.fill" : "antenna.radiowaves.left.and.right")
+                                    Text("Quelle: \(source.displayName)")
+                                }
+                                .font(.caption2)
+                                .fontWeight(.semibold)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.green.opacity(0.15))
+                                .foregroundColor(.green)
+                                .clipShape(Capsule())
                             }
                         } else {
                             Text("– bpm")

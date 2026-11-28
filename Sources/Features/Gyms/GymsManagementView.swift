@@ -2,9 +2,21 @@ import SwiftUI
 
 struct GymsManagementView: View {
     @EnvironmentObject private var gymStore: GymStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
-    @State private var isShowingAddSheet: Bool = false
-    @State private var editingGym: Gym? = nil
+    private enum ActiveGymSheet: Identifiable {
+        case add
+        case edit(Gym)
+
+        var id: String {
+            switch self {
+            case .add: return "add-gym"
+            case .edit(let gym): return "edit-gym-\(gym.id)"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActiveGymSheet? = nil
     @State private var gymToDelete: Gym? = nil
 
     var body: some View {
@@ -20,7 +32,7 @@ struct GymsManagementView: View {
                         message: "Lege z. B. „Homegym“, „McFIT“ oder „FitX“ an, um Gewichte pro Studio getrennt im Blick zu behalten.",
                         actionTitle: "Erstes Gym anlegen"
                     ) {
-                        isShowingAddSheet = true
+                        activeSheet = .add
                     }
                     .listRowBackground(Color.clear)
                 } else {
@@ -66,7 +78,7 @@ struct GymsManagementView: View {
                                 Label("Löschen", systemImage: "trash")
                             }
                             Button {
-                                editingGym = gym
+                                activeSheet = .edit(gym)
                             } label: {
                                 Label("Bearbeiten", systemImage: "pencil")
                             }
@@ -82,7 +94,7 @@ struct GymsManagementView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
-                    isShowingAddSheet = true
+                    activeSheet = .add
                 } label: {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
@@ -90,14 +102,20 @@ struct GymsManagementView: View {
                 .accessibilityLabel("Neues Gym")
             }
         }
-        .sheet(isPresented: $isShowingAddSheet) {
-            GymFormView(nextSortOrder: gymStore.gyms.count) { newGym in
-                gymStore.save(newGym)
-            }
-        }
-        .sheet(item: $editingGym) { gym in
-            GymFormView(existingGym: gym, nextSortOrder: gym.sortOrder) { updated in
-                gymStore.save(updated)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .add:
+                GymFormView(nextSortOrder: gymStore.gyms.count) { newGym in
+                    gymStore.save(newGym)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .edit(let gym):
+                GymFormView(existingGym: gym, nextSortOrder: gym.sortOrder) { updated in
+                    gymStore.save(updated)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
             }
         }
         .alert(

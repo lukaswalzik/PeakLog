@@ -11,12 +11,25 @@ struct StartView: View {
     @EnvironmentObject private var nutritionStore: NutritionStore
     @EnvironmentObject private var themeManager: ThemeManager
 
-    @State private var isShowingCreateRoutine: Bool = false
-    @State private var editingRoutine: RoutineWithExercises? = nil
+    private enum ActiveStartSheet: Identifiable {
+        case createRoutine
+        case editRoutine(RoutineWithExercises)
+        case cardioForm
+        case manageGyms
+
+        var id: String {
+            switch self {
+            case .createRoutine: return "create-routine"
+            case .editRoutine(let item): return "edit-routine-\(item.id)"
+            case .cardioForm: return "cardio-form"
+            case .manageGyms: return "manage-gyms"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActiveStartSheet? = nil
     @State private var routineToDelete: RoutineWithExercises? = nil
     @State private var isShowingAlreadyActiveAlert: Bool = false
-    @State private var isShowingCardioForm: Bool = false
-    @State private var isShowingManageGyms: Bool = false
 
     private var progressSummary: UserProgressSummary {
         ProgressEngine.compute(
@@ -48,7 +61,7 @@ struct StartView: View {
                             .fontWeight(.semibold)
                         Spacer()
                         Button {
-                            isShowingCreateRoutine = true
+                            activeSheet = .createRoutine
                         } label: {
                             Label("Neue Routine", systemImage: "plus")
                                 .font(.caption)
@@ -69,7 +82,7 @@ struct StartView: View {
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
                             Button("Erste Routine erstellen") {
-                                isShowingCreateRoutine = true
+                                activeSheet = .createRoutine
                             }
                             .buttonStyle(.borderedProminent)
                             .padding(.top, 4)
@@ -95,7 +108,7 @@ struct StartView: View {
                                     }
                                 },
                                 onEdit: {
-                                    editingRoutine = item
+                                    activeSheet = .editRoutine(item)
                                 },
                                 onDelete: {
                                     routineToDelete = item
@@ -138,7 +151,7 @@ struct StartView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
-                        isShowingCreateRoutine = true
+                        activeSheet = .createRoutine
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.title3)
@@ -146,32 +159,40 @@ struct StartView: View {
                     .accessibilityLabel("Neue Routine")
                 }
             }
-            .sheet(isPresented: $isShowingCreateRoutine) {
-                RoutineEditorView(nextSortOrder: routineStore.routines.count) { routine, exercises in
-                    routineStore.saveRoutine(routine, exercises: exercises)
-                }
-            }
-            .sheet(item: $editingRoutine) { item in
-                RoutineEditorView(
-                    existingRoutine: item,
-                    nextSortOrder: routineStore.routines.count
-                ) { routine, exercises in
-                    routineStore.saveRoutine(routine, exercises: exercises)
-                }
-            }
-            .sheet(isPresented: $isShowingCardioForm) {
-                CardioFormView { session in
-                    cardioStore.save(session)
-                }
-            }
-            .sheet(isPresented: $isShowingManageGyms) {
-                NavigationStack {
-                    GymsManagementView()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Fertig") { isShowingManageGyms = false }
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .createRoutine:
+                    RoutineEditorView(nextSortOrder: routineStore.routines.count) { routine, exercises in
+                        routineStore.saveRoutine(routine, exercises: exercises)
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .editRoutine(let item):
+                    RoutineEditorView(
+                        existingRoutine: item,
+                        nextSortOrder: routineStore.routines.count
+                    ) { routine, exercises in
+                        routineStore.saveRoutine(routine, exercises: exercises)
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .cardioForm:
+                    CardioFormView { session in
+                        cardioStore.save(session)
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .manageGyms:
+                    NavigationStack {
+                        GymsManagementView()
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Fertig") { activeSheet = nil }
+                                }
                             }
-                        }
+                    }
+                    .tint(themeManager.preset.accentColor)
+                    .preferredColorScheme(themeManager.appearance.colorScheme)
                 }
             }
             .alert(
@@ -285,7 +306,7 @@ struct StartView: View {
 
                         Divider()
                         Button {
-                            isShowingManageGyms = true
+                            activeSheet = .manageGyms
                         } label: {
                             Label("Gyms verwalten…", systemImage: "plus.circle")
                         }
@@ -354,7 +375,7 @@ struct StartView: View {
                         )
                     }
                     Button {
-                        isShowingCardioForm = true
+                        activeSheet = .cardioForm
                     } label: {
                         Label("Cardio manuell eintragen", systemImage: "plus.circle")
                     }

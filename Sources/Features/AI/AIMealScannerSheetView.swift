@@ -16,11 +16,17 @@ struct AIMealScannerSheetView: View {
 
     let autoOpenCamera: Bool
 
+    private enum ActiveScannerSheet: String, Identifiable {
+        case camera
+        case settings
+        var id: String { rawValue }
+    }
+
     @State private var mode: InputMode = .photo
     @State private var mealType: MealType
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var selectedImage: UIImage? = nil
-    @State private var isShowingCamera: Bool = false
+    @State private var activeSheet: ActiveScannerSheet? = nil
     @State private var hasAutoOpenedCamera: Bool = false
     @State private var photoHint: String = ""
     @State private var mealTextInput: String = ""
@@ -37,7 +43,6 @@ struct AIMealScannerSheetView: View {
     @State private var templateName: String = ""
 
     @State private var errorMessage: String? = nil
-    @State private var isShowingSettings: Bool = false
 
     private let portionPresets: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -130,7 +135,7 @@ struct AIMealScannerSheetView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
-                        isShowingSettings = true
+                        activeSheet = .settings
                     } label: {
                         Image(systemName: "gearshape")
                     }
@@ -141,24 +146,26 @@ struct AIMealScannerSheetView: View {
                     hasAutoOpenedCamera = true
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            isShowingCamera = true
+                            activeSheet = .camera
                         }
                     }
                 }
             }
-            .sheet(isPresented: $isShowingCamera) {
-                CameraPickerView { image in
-                    handleCapturedImage(image)
-                }
-            }
-            .sheet(isPresented: $isShowingSettings) {
-                NavigationStack {
-                    MistralSettingsView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Fertig") { isShowingSettings = false }
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .camera:
+                    CameraPickerView { image in
+                        handleCapturedImage(image)
+                    }
+                case .settings:
+                    NavigationStack {
+                        MistralSettingsView()
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Fertig") { activeSheet = nil }
+                                }
                             }
-                        }
+                    }
                 }
             }
             .onChange(of: selectedPhotoItem) { newItem in
@@ -197,7 +204,7 @@ struct AIMealScannerSheetView: View {
             }
             Spacer()
             Button("Einrichten") {
-                isShowingSettings = true
+                activeSheet = .settings
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -240,7 +247,7 @@ struct AIMealScannerSheetView: View {
 
                     if !isAnalyzing {
                         Button {
-                            isShowingCamera = true
+                            activeSheet = .camera
                         } label: {
                             Label("Neu", systemImage: "camera.rotate")
                                 .font(.caption2)
@@ -275,7 +282,7 @@ struct AIMealScannerSheetView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    isShowingCamera = true
+                    activeSheet = .camera
                 } label: {
                     Label("Kamera", systemImage: "camera.fill")
                         .font(.subheadline)

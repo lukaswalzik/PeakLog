@@ -2,13 +2,25 @@ import SwiftUI
 
 struct CardioPlansSectionView: View {
     @EnvironmentObject private var cardioStore: CardioStore
+    @EnvironmentObject private var themeManager: ThemeManager
 
     let onStartSession: (CardioPlanSession) -> Void
     var compactForStartTab: Bool = false
     var startCollapsed: Bool = false
 
-    @State private var isShowingCreatePlan: Bool = false
-    @State private var editingPlan: CardioPlan? = nil
+    private enum ActivePlanSheet: Identifiable {
+        case create
+        case edit(CardioPlan)
+
+        var id: String {
+            switch self {
+            case .create: return "create-plan"
+            case .edit(let plan): return "edit-plan-\(plan.id)"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActivePlanSheet? = nil
     @State private var planToDelete: CardioPlan? = nil
     @State private var showProgressionGuide: Bool = false
     @State private var expandedSessionId: String? = nil
@@ -42,14 +54,20 @@ struct CardioPlansSectionView: View {
         .onChange(of: startCollapsed) { collapsed in
             sessionsExpanded = !collapsed
         }
-        .sheet(isPresented: $isShowingCreatePlan) {
-            CardioPlanEditorView { newPlan in
-                cardioStore.savePlan(newPlan)
-            }
-        }
-        .sheet(item: $editingPlan) { plan in
-            CardioPlanEditorView(existingPlan: plan) { updated in
-                cardioStore.savePlan(updated)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .create:
+                CardioPlanEditorView { newPlan in
+                    cardioStore.savePlan(newPlan)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
+            case .edit(let plan):
+                CardioPlanEditorView(existingPlan: plan) { updated in
+                    cardioStore.savePlan(updated)
+                }
+                .tint(themeManager.preset.accentColor)
+                .preferredColorScheme(themeManager.appearance.colorScheme)
             }
         }
         .alert(
@@ -131,13 +149,13 @@ struct CardioPlansSectionView: View {
 
                 Menu {
                     Button {
-                        editingPlan = plan
+                        activeSheet = .edit(plan)
                     } label: {
                         Label("Plan bearbeiten", systemImage: "pencil")
                     }
 
                     Button {
-                        isShowingCreatePlan = true
+                        activeSheet = .create
                     } label: {
                         Label("Neuen Cardio-Plan erstellen", systemImage: "plus.circle")
                     }
@@ -409,7 +427,7 @@ struct CardioPlansSectionView: View {
                 .controlSize(.small)
 
                 Button("Neuer Plan") {
-                    isShowingCreatePlan = true
+                    activeSheet = .create
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
