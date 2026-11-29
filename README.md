@@ -100,14 +100,15 @@ printf "132" | nc -u -w1 127.0.0.1 49153
 
 ---
 
-## Installation (TrollStore / Sideloading)
+## Installation (TrollStore & Standard-Sideloading)
 
 ### Option 1: Vorgefertigte `.ipa` aus GitHub Actions
 1. Öffne den Tab **[Actions](https://github.com/lukaswalzik/PeakLog/actions/workflows/build-ipa.yml)** und wähle den letzten erfolgreichen Lauf von **Build Unsigned IPA**.
-2. Lade das Artifact **`PeakLog-ipa`** herunter und entpacke die `.zip`-Datei.
-3. Installiere `PeakLog.ipa` direkt über **TrollStore** (HealthKit-, App-Group-Entitlements & Widget-/Live-Activity-Extension sind bereits ad-hoc eingebettet).
+2. Wähle das passende Artifact und entpacke die `.zip`-Datei:
+   - **`PeakLog-ipa` *(für TrollStore / bezahlten Developer-Account)*:** Voller Funktionsumfang inkl. Apple HealthKit (Background Delivery), App-Group-Widgets & Dynamic Island Live Activities.
+   - **`PeakLog-Sideload-ipa` *(für iLoader, SideStore, AltStore & Sideloadly mit kostenloser Apple-ID, iOS 16–26+)*:** Bereinigt ohne HealthKit-/App-Group-Entitlements und ohne Widget-Extension, damit normale Apple-IDs die App sauber signieren und starten können *(Hinweis: auf dem iPhone muss unter **Einstellungen → Datenschutz & Sicherheit → Entwicklermodus** aktiviert und der Apple-ID unter **Einstellungen → Allgemein → VPN & Geräteverwaltung** vertraut werden)*.
 
-> **Wichtig bei Updates:** Die feste Bundle-ID `com.local.strongtracker` bleibt unverändert, sodass deine lokale Datenbank, Fotos und Einstellungen beim Drüberinstallieren vollständig erhalten bleiben.
+> **Wichtig bei Updates (TrollStore):** Die feste Bundle-ID `com.local.strongtracker` bleibt unverändert, sodass deine lokale Datenbank, Fotos und Einstellungen beim Drüberinstallieren vollständig erhalten bleiben.
 
 ### Option 2: Selbst mit XcodeGen bauen (macOS)
 

@@ -33,6 +33,19 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
+      - name: Package PeakLog-Sideload.ipa (iLoader / SideStore / AltStore / Sideloadly)
+        run: |
+          rm -rf SideloadPayload PeakLog-Sideload.ipa
+          mkdir -p SideloadPayload
+          cp -R build/Build/Products/Release-iphoneos/StrongTracker.app SideloadPayload/
+          # Remove Widget/LiveActivity extension & any ad-hoc signatures/entitlements incompatible with Free Apple IDs
+          rm -rf SideloadPayload/StrongTracker.app/PlugIns
+          rm -rf SideloadPayload/StrongTracker.app/_CodeSignature
+          codesign --remove-signature SideloadPayload/StrongTracker.app/StrongTracker || true
+          /usr/libexec/PlistBuddy -c "Delete :NSSupportsLiveActivities" SideloadPayload/StrongTracker.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :PeakLogSideloadBuild bool true" SideloadPayload/StrongTracker.app/Info.plist
+          (cd SideloadPayload && mkdir -p Payload && mv StrongTracker.app Payload/ && zip -r ../PeakLog-Sideload.ipa Payload)
+
       - name: Embed entitlements & ad-hoc sign for TrollStore
         run: |
           ls -la build/Build/Products/Release-iphoneos/StrongTracker.app/PlugIns/
@@ -47,16 +60,23 @@ jobs:
           codesign -d --entitlements :- build/Build/Products/Release-iphoneos/StrongTracker.app/PlugIns/StrongTrackerLiveActivity.appex
           codesign -d --entitlements :- build/Build/Products/Release-iphoneos/StrongTracker.app
 
-      - name: Package PeakLog.ipa
+      - name: Package PeakLog.ipa (TrollStore)
         run: |
           rm -rf Payload PeakLog.ipa
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/StrongTracker.app Payload/
           zip -r PeakLog.ipa Payload
 
-      - name: Upload IPA artifact
+      - name: Upload TrollStore IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: PeakLog-ipa
           path: PeakLog.ipa
+          if-no-files-found: error
+
+      - name: Upload Sideload IPA artifact (iLoader / AltStore / SideStore / Sideloadly)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeakLog-Sideload-ipa
+          path: PeakLog-Sideload.ipa
           if-no-files-found: error

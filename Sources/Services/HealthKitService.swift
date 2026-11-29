@@ -26,6 +26,7 @@ final class HealthKitService: ObservableObject {
     private static let exportWorkoutsDefaultsKey = "strongtracker.healthkit.export_workouts_enabled"
 
     let isAvailable: Bool
+    let isSideloadBuild: Bool
 
     @Published private(set) var isConnected: Bool {
         didSet {
@@ -67,7 +68,9 @@ final class HealthKitService: ObservableObject {
     private static let bpmUnit = HKUnit.count().unitDivided(by: .minute())
 
     init(autoStart: Bool = true) {
-        let available = HKHealthStore.isHealthDataAvailable()
+        let sideload = (Bundle.main.object(forInfoDictionaryKey: "PeakLogSideloadBuild") as? Bool) == true
+        self.isSideloadBuild = sideload
+        let available = !sideload && HKHealthStore.isHealthDataAvailable()
         self.isAvailable = available
         self.store = available ? HKHealthStore() : nil
 
@@ -165,7 +168,9 @@ final class HealthKitService: ObservableObject {
 
     func requestAuthorization() {
         guard isAvailable, let store = store else {
-            lastError = "Apple Health ist auf diesem Gerät nicht verfügbar."
+            lastError = isSideloadBuild
+                ? "Apple Health erfordert TrollStore oder einen bezahlten Apple-Developer-Account. Alle anderen PeakLog-Funktionen (Training, Cardio, UDP-Puls, Ernährung, KI, Oura & Sauna) funktionieren vollständig."
+                : "Apple Health ist auf diesem Gerät nicht verfügbar."
             return
         }
 

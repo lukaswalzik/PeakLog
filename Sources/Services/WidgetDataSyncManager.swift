@@ -129,6 +129,9 @@ final class WidgetDataSyncManager: ObservableObject {
     }
 
     func syncNow() {
+        guard (Bundle.main.object(forInfoDictionaryKey: "PeakLogSideloadBuild") as? Bool) != true else {
+            return
+        }
         guard let historyStore = historyStore,
               let cardioStore = cardioStore,
               let bodyweightStore = bodyweightStore,

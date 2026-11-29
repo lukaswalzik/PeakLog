@@ -17,8 +17,11 @@ final class WorkoutLiveActivityManager: ObservableObject {
     @Published private(set) var isActivityActive: Bool = false
     @Published private(set) var lastError: String? = nil
 
+    private let isSideloadBuild: Bool = (Bundle.main.object(forInfoDictionaryKey: "PeakLogSideloadBuild") as? Bool) == true
+
     var areSystemActivitiesEnabled: Bool {
-        ActivityAuthorizationInfo().areActivitiesEnabled
+        guard !isSideloadBuild else { return false }
+        return ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
     private weak var activeWorkoutManager: ActiveWorkoutManager?
@@ -272,6 +275,7 @@ final class WorkoutLiveActivityManager: ObservableObject {
     }
 
     private func endAllActivities() {
+        guard !isSideloadBuild else { return }
         let all = Activity<WorkoutActivityAttributes>.activities
         currentActivity = nil
         lastPushedState = nil
