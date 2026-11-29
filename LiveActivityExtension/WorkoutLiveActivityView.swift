@@ -157,8 +157,8 @@ struct WorkoutLiveActivityWidget: Widget {
                             .monospacedDigit()
                             .foregroundColor(zoneColor(for: context.state.heartRateZoneShort))
                     }
-                } else if context.state.isCardio {
-                    Text(context.state.heartRateZoneShort ?? "Z2")
+                } else if context.state.isCardio, let zone = context.state.heartRateZoneShort {
+                    Text(zone)
                         .font(.caption2)
                         .fontWeight(.heavy)
                         .foregroundColor(zoneColor(for: context.state.heartRateZoneShort))

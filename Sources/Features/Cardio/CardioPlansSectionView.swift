@@ -91,7 +91,9 @@ struct CardioPlansSectionView: View {
     }
 
     private func planHeaderCard(_ plan: CardioPlan) -> some View {
-        let doneThisWeek = cardioStore.sessionsThisWeek.count
+        let doneThisWeek = cardioStore.sessionsThisWeek.filter { entry in
+            plan.sessions.contains { entry.completes($0) }
+        }.count
         let goal = max(1, plan.weeklyGoalSessions)
         let progress = min(1.0, Double(doneThisWeek) / Double(goal))
 

@@ -111,16 +111,16 @@ struct LiveCardioTimerView: View {
                             .padding(.top, 2)
                         }
 
-                        if !activeCardioManager.autoZoneEnabled || activeCardioManager.isAutoZoneActive {
+                        if let zone = activeCardioManager.displayedZone {
                             HStack(spacing: 6) {
                                 Circle()
-                                    .fill(activeCardioManager.currentZone.color)
+                                    .fill(zone.color)
                                     .frame(width: 10, height: 10)
-                                Text(activeCardioManager.currentZone.title)
+                                Text(zone.title)
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
-                                    .foregroundColor(activeCardioManager.currentZone.color)
-                                Text("· \(activeCardioManager.currentZone.bpmRangeText(maxHR: cardioStore.maxHeartRate))")
+                                    .foregroundColor(zone.color)
+                                Text("· \(zone.bpmRangeText(maxHR: cardioStore.maxHeartRate))")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -164,8 +164,7 @@ struct LiveCardioTimerView: View {
 
                         ForEach(HeartRateZone.allCases) { zone in
                             let secs = activeCardioManager.zoneSeconds[zone] ?? 0
-                            let isSelected = activeCardioManager.currentZone == zone
-                                && (!activeCardioManager.autoZoneEnabled || activeCardioManager.isAutoZoneActive)
+                            let isSelected = activeCardioManager.displayedZone == zone
                             Button {
                                 activeCardioManager.selectZoneManually(zone)
                             } label: {

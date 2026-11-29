@@ -132,14 +132,14 @@ open StrongTracker.xcodeproj
 - **Widgets, Live Activities & Dynamic Island:** `WidgetKit` + `ActivityKit` Extension (`LiveActivityExtension/`) mit App-Group-Sync (`group.com.local.strongtracker`)
 - **Health & Sensorik:** `HealthKit` (`HKAnchoredObjectQuery`, `HKObserverQuery` + Background Delivery, `HKWorkoutBuilder`) & `Darwin` Dual-Stack UDP Socket (`DispatchSourceRead`)
 - **Diagramme:** Swift Charts
-- **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v17`)
+- **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v18`)
 - **Projektverwaltung:** [XcodeGen](https://github.com/yonaskolb/XcodeGen) ([`project.yml`](project.yml)) – keine `.xcodeproj`-Dateien im Repository
 - **CI/CD:** GitHub Actions ([`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml)) baut bei jedem Push auf `main` automatisch `PeakLog.ipa`
 
 ```text
 Sources/
 ├── App/                  # StrongTrackerApp, RootTabView, ActiveWorkoutBanner & ActiveCardioBanner
-├── Database/             # AppDatabase, Migrations (v1–v17), SeedData (100 Übungen), SeedFoods
+├── Database/             # AppDatabase, Migrations (v1–v18), SeedData (100 Übungen), SeedFoods
 ├── Models/               # Workout, HeartRateSample, CardioSession, CardioPlan, Nutrition, Wellness, BackupPayload
 ├── Services/             # ActiveWorkoutManager, ActiveCardioManager, HealthKitService, HeartRateReceiver, WorkoutLiveActivityManager, WidgetDataSyncManager, ThemeManager, StrongCSVImportService, MistralAI, Oura, Backup
 ├── Shared/               # Theme, Formatters, 1RM-Rechner, WorkoutActivityAttributes, PeakLogWidgetSnapshot, Komponenten

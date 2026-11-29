@@ -202,8 +202,11 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
     }
 
     func completes(_ planned: CardioPlanSession) -> Bool {
-        guard activityType == planned.activityType,
-              durationSeconds / 60 >= planned.targetDurationMinutes else { return false }
+        durationSeconds / 60 >= planned.targetDurationMinutes && matches(planned)
+    }
+
+    func matches(_ planned: CardioPlanSession) -> Bool {
+        guard activityType == planned.activityType else { return false }
         if let planSessionId = planSessionId {
             return planSessionId == planned.id
         }

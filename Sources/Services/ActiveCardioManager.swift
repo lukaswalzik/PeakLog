@@ -90,6 +90,10 @@ final class ActiveCardioManager: ObservableObject {
         autoZoneEnabled && (liveZoneValidUntil ?? .distantPast) > Date()
     }
 
+    var displayedZone: HeartRateZone? {
+        !autoZoneEnabled || isAutoZoneActive ? currentZone : nil
+    }
+
     var avgRecordedHeartRate: Int? {
         guard hrSampleCount > 0 else { return nil }
         return Int((Double(hrBpmSum) / Double(hrSampleCount)).rounded())

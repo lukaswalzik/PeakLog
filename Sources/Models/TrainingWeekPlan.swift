@@ -95,7 +95,7 @@ struct TrainingWeekOverview {
             guard session.durationSeconds >= 60, session.startedAt >= week.start, session.startedAt <= now else {
                 return false
             }
-            if let id = session.planSessionId, let planned = plannedSessions.first(where: { $0.id == id }) {
+            if let planned = plannedSessions.first(where: { session.matches($0) }) {
                 return session.completes(planned)
             }
             return true

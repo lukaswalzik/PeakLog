@@ -514,7 +514,8 @@ extension AppDatabase {
                     exerciseId: item.exercise.id,
                     sortOrder: index,
                     restSeconds: item.effectiveRestSeconds,
-                    notes: item.routineExercise.notes
+                    notes: item.routineExercise.notes,
+                    routineExerciseId: item.id
                 )
                 try we.insert(db)
 
@@ -738,20 +739,27 @@ extension AppDatabase {
                !remainingExercises.isEmpty {
                 let routineExercises = RoutineExercise.filter(RoutineExercise.Columns.routineId == routineId)
                 let previous = try routineExercises.order(RoutineExercise.Columns.sortOrder.asc).fetchAll(db)
-                var previousByExercise = Dictionary(grouping: previous, by: \.exerciseId)
+                let previousByID = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
+                let linkedIDs = Set(remainingExercises.compactMap(\.routineExerciseId))
+                var legacyRows = Dictionary(grouping: previous.filter { !linkedIDs.contains($0.id) }, by: \.exerciseId)
                 try routineExercises.deleteAll(db)
 
                 for (index, we) in remainingExercises.enumerated() {
-                    let targetReps = previousByExercise[we.exerciseId]?.first?.targetReps
-                    if previousByExercise[we.exerciseId]?.isEmpty == false {
-                        previousByExercise[we.exerciseId]?.removeFirst()
+                    let source: RoutineExercise?
+                    if let id = we.routineExerciseId {
+                        source = previousByID[id].flatMap { $0.exerciseId == we.exerciseId ? $0 : nil }
+                    } else if linkedIDs.isEmpty, legacyRows[we.exerciseId]?.isEmpty == false {
+                        source = legacyRows[we.exerciseId]?.removeFirst()
+                    } else {
+                        source = nil
                     }
                     let re = RoutineExercise(
+                        id: source?.id ?? UUID().uuidString,
                         routineId: routineId,
                         exerciseId: we.exerciseId,
                         sortOrder: index,
                         targetSets: max(1, setCountsByWeId[we.id] ?? 3),
-                        targetReps: targetReps,
+                        targetReps: source?.targetReps,
                         restSeconds: we.restSeconds,
                         notes: we.notes
                     )

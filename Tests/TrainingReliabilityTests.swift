@@ -63,7 +63,8 @@ final class TrainingReliabilityTests: XCTestCase {
 
     func testRoutineUpdateKeepsRepetitionTargetsByExercise() throws {
         let database = AppDatabase.makeInMemory()
-        let exercises = Array(SeedData.defaultExercises().prefix(2))
+        let initial = Array(SeedData.defaultExercises().prefix(2))
+        let exercises = [initial[0], initial[1], initial[0]]
         let routine = Routine(name: "Ganzkörper")
         let rows = exercises.enumerated().map { index, exercise in
             RoutineExercise(
@@ -78,18 +79,19 @@ final class TrainingReliabilityTests: XCTestCase {
         )
         let workoutID = try database.startWorkout(from: detail)
         let active = try XCTUnwrap(database.dbWriter.read { try AppDatabase.fetchActiveWorkoutDetail(in: $0) })
-        for exercise in active.exercises {
+        try database.removeWorkoutExercise(id: active.exercises[0].id)
+        for exercise in active.exercises.dropFirst() {
             var set = try XCTUnwrap(exercise.sets.first)
             set.isCompleted = true
             set.reps = 9
             try database.updateSet(set)
         }
-        try database.moveWorkoutExercise(workoutId: workoutID, workoutExerciseId: active.exercises[0].id, direction: 1)
+        try database.moveWorkoutExercise(workoutId: workoutID, workoutExerciseId: active.exercises[2].id, direction: -1)
         try database.finishWorkout(id: workoutID, updateRoutine: true)
 
-        let updated = try XCTUnwrap(database.exportBackupPayload().routineExercises.sorted { $0.sortOrder < $1.sortOrder }.first)
-        XCTAssertEqual(updated.exerciseId, exercises[1].id)
-        XCTAssertEqual(updated.targetReps, 12)
+        let updated = try database.exportBackupPayload().routineExercises.sorted { $0.sortOrder < $1.sortOrder }
+        XCTAssertEqual(updated.map(\.id), [rows[2].id, rows[1].id])
+        XCTAssertEqual(updated.map(\.targetReps), [16, 12])
     }
 
     func testCardioPlanRequiresTargetDurationAndMatchesStableID() {

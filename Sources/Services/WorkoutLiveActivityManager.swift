@@ -93,6 +93,13 @@ final class WorkoutLiveActivityManager: ObservableObject {
             }
             .store(in: &cancellables)
 
+        cardioManager.$autoZoneEnabled
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.syncState(forceImmediate: true)
+            }
+            .store(in: &cancellables)
+
         restTimerManager.$targetEndDate
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -336,7 +343,7 @@ final class WorkoutLiveActivityManager: ObservableObject {
     private func buildCardioState(from cardio: ActiveCardioManager) -> WorkoutActivityAttributes.ContentState {
         let bpm = heartRateReceiver?.currentBPM
         let maxHR = cardioStore?.maxHeartRate ?? 190
-        let zoneShort = bpm.flatMap { HeartRateZone.zone(for: $0, maxHR: maxHR)?.shortName } ?? cardio.currentZone.shortName
+        let zone = cardio.displayedZone
 
         var guidance: String? = nil
         if let planned = cardio.plannedSession, let liveBpm = bpm {
@@ -356,7 +363,7 @@ final class WorkoutLiveActivityManager: ObservableObject {
         if let guide = cardio.plannedSession?.intensityGuide, !guide.isEmpty {
             subtitle = guide
         } else {
-            subtitle = cardio.currentZone.title
+            subtitle = zone?.title
         }
 
         return WorkoutActivityAttributes.ContentState(
@@ -368,7 +375,7 @@ final class WorkoutLiveActivityManager: ObservableObject {
             totalSets: 0,
             totalVolumeKg: 0,
             heartRateBPM: bpm,
-            heartRateZoneShort: zoneShort,
+            heartRateZoneShort: zone?.shortName,
             restStartDate: nil,
             restEndDate: nil,
             isPaused: !cardio.isRunning,
