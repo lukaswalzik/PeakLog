@@ -1,4 +1,5 @@
 import AuthenticationServices
+import CryptoKit
 import Foundation
 import Security
 import UIKit
@@ -125,11 +126,15 @@ enum OuraError: LocalizedError {
         case .authFailed(let msg):
             return "Oura OAuth-Fehler: \(msg)"
         case .apiError(let code, let msg):
+            let detailSuffix = msg.isEmpty ? "" : " (\(msg))"
             if code == 401 {
-                return "Oura-Sitzung abgelaufen (HTTP 401). Bitte erneut mit Oura verbinden."
+                return "Oura-Sitzung abgelaufen (HTTP 401)\(detailSuffix). Bitte erneut mit Oura verbinden."
             }
             if code == 403 {
-                return "Kein Zugriff (HTTP 403). Hinweis: Für Oura API v2 ist bei Gen 3/4 eine aktive Oura Membership nötig."
+                return "Kein Zugriff (HTTP 403)\(detailSuffix). Prüfe Scopes & aktive Oura Membership (bei Gen 3/4 erforderlich)."
+            }
+            if code == 429 {
+                return "Oura API Rate-Limit erreicht (HTTP 429). Bitte kurz warten und erneut versuchen."
             }
             return "Oura API Fehler (\(code)): \(msg)"
         case .invalidResponse:
@@ -142,9 +147,17 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
     static let shared = OuraService()
     static let callbackScheme = "strongtracker"
     static let redirectURI = "strongtracker://oura-callback"
+    /// Official Oura API v2 scopes (note: `daily_stress` is covered by `daily`; there is no `stress` scope).
+    static let oauthScopes = "daily personal heartrate workout session spo2"
 
     private static let keychainService = "com.local.strongtracker.oura"
     private static let snapshotDefaultsKey = "strongtracker.oura.snapshot.v1"
+
+    /// Oura API v2 requires a non-empty User-Agent header on all requests (otherwise HTTP 403 Forbidden).
+    private static var userAgent: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        return "PeakLog/\(version) (iOS)"
+    }
 
     @Published var clientId: String {
         didSet { saveSecret(clientId, account: "client_id") }
@@ -175,6 +188,10 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
     private override init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
+        config.httpAdditionalHeaders = [
+            "User-Agent": Self.userAgent,
+            "Accept": "application/json"
+        ]
         self.urlSession = URLSession(configuration: config)
 
         self.clientId = Self.loadSecret(account: "client_id")
@@ -203,6 +220,30 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         return scenes.first?.windows.first ?? ASPresentationAnchor()
     }
 
+    // MARK: - PKCE Helpers (RFC 7636)
+
+    private static func generateCodeVerifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 48)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status == errSecSuccess {
+            return base64URLEncode(Data(bytes))
+        }
+        let fallback = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
+        return base64URLEncode(Data(fallback.utf8))
+    }
+
+    private static func codeChallenge(for verifier: String) -> String {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        return base64URLEncode(Data(digest))
+    }
+
+    private static func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
     // MARK: - OAuth2 Flow
 
     @MainActor
@@ -214,13 +255,18 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         }
 
         let state = UUID().uuidString
+        let codeVerifier = Self.generateCodeVerifier()
+        let codeChallenge = Self.codeChallenge(for: codeVerifier)
+
         var comps = URLComponents(string: "https://cloud.ouraring.com/oauth/authorize")!
         comps.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: cid),
             URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
-            URLQueryItem(name: "scope", value: "daily personal heartrate workout session spo2 stress"),
-            URLQueryItem(name: "state", value: state)
+            URLQueryItem(name: "scope", value: Self.oauthScopes),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "code_challenge", value: codeChallenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256")
         ]
 
         guard let authURL = comps.url else {
@@ -255,14 +301,29 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         self.activeAuthSession = nil
 
         let callbackComps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)
-        if let errParam = callbackComps?.queryItems?.first(where: { $0.name == "error" })?.value {
+        let queryItems = callbackComps?.queryItems ?? []
+        if let errParam = queryItems.first(where: { $0.name == "error" })?.value {
+            let errDesc = queryItems.first(where: { $0.name == "error_description" })?.value
+            if let desc = errDesc, !desc.isEmpty {
+                throw OuraError.authFailed("\(errParam) – \(desc)")
+            }
             throw OuraError.authFailed(errParam)
         }
-        guard let code = callbackComps?.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+        if let returnedState = queryItems.first(where: { $0.name == "state" })?.value,
+           !returnedState.isEmpty,
+           returnedState != state {
+            throw OuraError.authFailed("Ungültiger OAuth-State. Bitte erneut versuchen.")
+        }
+        guard let code = queryItems.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
             throw OuraError.authFailed("Kein Authorization Code in der Antwort.")
         }
 
-        try await exchangeCodeForTokens(code: code, clientId: cid, clientSecret: csec)
+        try await exchangeCodeForTokens(
+            code: code,
+            codeVerifier: codeVerifier,
+            clientId: cid,
+            clientSecret: csec
+        )
     }
 
     func disconnect() {
@@ -275,17 +336,25 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         statusMessage = "Oura-Verbindung getrennt."
     }
 
-    private func exchangeCodeForTokens(code: String, clientId: String, clientSecret: String) async throws {
+    private func exchangeCodeForTokens(
+        code: String,
+        codeVerifier: String,
+        clientId: String,
+        clientSecret: String
+    ) async throws {
         var req = URLRequest(url: URL(string: "https://api.ouraring.com/oauth/token")!)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
 
         let params: [(String, String)] = [
             ("grant_type", "authorization_code"),
             ("code", code),
             ("redirect_uri", Self.redirectURI),
             ("client_id", clientId),
-            ("client_secret", clientSecret)
+            ("client_secret", clientSecret),
+            ("code_verifier", codeVerifier)
         ]
         req.httpBody = formEncoded(params)
 
@@ -314,6 +383,8 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         var req = URLRequest(url: URL(string: "https://api.ouraring.com/oauth/token")!)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
 
         let params: [(String, String)] = [
             ("grant_type", "refresh_token"),
@@ -331,7 +402,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw OuraError.invalidResponse }
         guard (200...299).contains(http.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "Token-Fehler"
+            let msg = Self.extractOuraErrorMessage(from: data) ?? "Token-Fehler"
             throw OuraError.apiError(http.statusCode, msg)
         }
 
@@ -379,8 +450,24 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
             byDay[day] ?? OuraDailySummary(day: day)
         }
 
+        var succeededEndpoints = 0
+        var firstError: Error? = nil
+
+        func unwrap(_ result: Result<[[String: Any]], Error>) -> [[String: Any]]? {
+            switch result {
+            case .success(let rows):
+                succeededEndpoints += 1
+                return rows
+            case .failure(let error):
+                if firstError == nil {
+                    firstError = error
+                }
+                return nil
+            }
+        }
+
         // 1. Daily Readiness
-        if let rows = try? await fetchCollection("daily_readiness", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("daily_readiness", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let day = row["day"] as? String else { continue }
                 var s = ensureDay(day)
@@ -390,7 +477,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         }
 
         // 2. Daily Sleep Score
-        if let rows = try? await fetchCollection("daily_sleep", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("daily_sleep", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let day = row["day"] as? String else { continue }
                 var s = ensureDay(day)
@@ -400,7 +487,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         }
 
         // 3. Detailed Sleep Periods (total duration, HRV, lowest HR, deep/REM)
-        if let rows = try? await fetchCollection("sleep", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("sleep", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let day = row["day"] as? String else { continue }
                 let type = (row["type"] as? String) ?? ""
@@ -420,7 +507,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         }
 
         // 4. Daily Activity (Steps, Active Calories, Score)
-        if let rows = try? await fetchCollection("daily_activity", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("daily_activity", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let day = row["day"] as? String else { continue }
                 var s = ensureDay(day)
@@ -432,7 +519,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         }
 
         // 5. Daily Stress
-        if let rows = try? await fetchCollection("daily_stress", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("daily_stress", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let day = row["day"] as? String else { continue }
                 var s = ensureDay(day)
@@ -442,7 +529,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         }
 
         // 6. Daily SpO2
-        if let rows = try? await fetchCollection("daily_spo2", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("daily_spo2", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let day = row["day"] as? String else { continue }
                 if let spo2Obj = row["spo2_percentage"] as? [String: Any],
@@ -456,7 +543,7 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
 
         // 7. Oura Workouts
         var parsedWorkouts: [OuraWorkoutRecord] = []
-        if let rows = try? await fetchCollection("workout", start: startStr, end: endStr, token: token) {
+        if let rows = unwrap(await fetchCollectionResult("workout", start: startStr, end: endStr, token: token)) {
             for row in rows {
                 guard let id = row["id"] as? String,
                       let activity = row["activity"] as? String,
@@ -478,6 +565,12 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
                     )
                 )
             }
+        }
+
+        // If every single endpoint failed (e.g. 401/403/429/network), surface the real error
+        // instead of silently reporting "0 Tage geladen".
+        if succeededEndpoints == 0, let err = firstError {
+            throw err
         }
 
         let sortedDays = byDay.values.sorted { $0.day < $1.day }
@@ -516,6 +609,19 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         return newSnapshot
     }
 
+    private func fetchCollectionResult(
+        _ endpoint: String,
+        start: String,
+        end: String,
+        token: String
+    ) async -> Result<[[String: Any]], Error> {
+        do {
+            return .success(try await fetchCollection(endpoint, start: start, end: end, token: token))
+        } catch {
+            return .failure(error)
+        }
+    }
+
     private func fetchCollection(
         _ endpoint: String,
         start: String,
@@ -530,11 +636,13 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         var req = URLRequest(url: comps.url!)
         req.httpMethod = "GET"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await urlSession.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw OuraError.invalidResponse }
         guard (200...299).contains(http.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? ""
+            let msg = Self.extractOuraErrorMessage(from: data) ?? ""
             throw OuraError.apiError(http.statusCode, msg)
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -544,12 +652,46 @@ final class OuraService: NSObject, ObservableObject, ASWebAuthenticationPresenta
         return items
     }
 
+    /// Parses Oura OAuth2 (RFC 6749) and API v2 (RFC 7807) JSON error responses into readable text.
+    private static func extractOuraErrorMessage(from data: Data) -> String? {
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let errDesc = (json["error_description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let errCode = (json["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let desc = errDesc, !desc.isEmpty {
+                if let code = errCode, !code.isEmpty, code != desc {
+                    return "\(code): \(desc)"
+                }
+                return desc
+            }
+            if let code = errCode, !code.isEmpty {
+                return code
+            }
+            let detail = (json["detail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let detail = detail, !detail.isEmpty {
+                if let title = title, !title.isEmpty, title != detail {
+                    return "\(title) – \(detail)"
+                }
+                return detail
+            }
+            if let title = title, !title.isEmpty {
+                return title
+            }
+            if let message = (json["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
+                return message
+            }
+        }
+        if let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            return String(raw.prefix(220))
+        }
+        return nil
+    }
+
     private func formEncoded(_ pairs: [(String, String)]) -> Data? {
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: "&+=?")
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         let parts: [String] = pairs.map { key, val in
-            let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
-            let v = val.addingPercentEncoding(withAllowedCharacters: allowed) ?? val
+            let k = key.addingPercentEncoding(withAllowedCharacters: unreserved) ?? key
+            let v = val.addingPercentEncoding(withAllowedCharacters: unreserved) ?? val
             return "\(k)=\(v)"
         }
         let str: String = parts.joined(separator: "&")

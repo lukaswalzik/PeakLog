@@ -399,9 +399,28 @@ struct OuraIntegrationView: View {
             if showSetupExpanded {
                 Divider()
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("1. Öffne **cloud.ouraring.com/oauth/applications** und erstelle eine neue kostenlose App (bis 10 Nutzer sofort aktiv).")
-                    Text("2. Trage als **Redirect URI** exakt diese Adresse ein:")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1. Öffne **developer.ouraring.com** → *My Applications* → *New Application* (für den persönlichen Gebrauch sofort aktiv).")
+                    Text("2. Pflichtfelder im Formular (**Website**, **Privacy Policy** & **Terms of Service**): Du kannst für alle drei Felder die PeakLog-URL eintragen:")
+                    HStack {
+                        Text("https://github.com/lukaswalzik/PeakLog")
+                            .font(.caption2)
+                            .fontDesign(.monospaced)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(6)
+                            .background(Color(uiColor: .tertiarySystemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        Button {
+                            UIPasteboard.general.string = "https://github.com/lukaswalzik/PeakLog"
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    Text("3. Trage bei **Redirect URIs** exakt diese Adresse ein (danach *+ Add URI* nicht vergessen, falls nötig):")
                     HStack {
                         Text(OuraService.redirectURI)
                             .font(.caption)
@@ -419,7 +438,8 @@ struct OuraIntegrationView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
-                    Text("3. Kopiere **Client ID** und **Client Secret** hier rein und tippe oben auf „Mit Oura verbinden“.")
+                    Text("4. **Scopes anhaken:** *Daily*, *Personal*, *Heartrate*, *Workout*, *Session*, *SpO2* (alle optional belassen).")
+                    Text("5. Kopiere **Client ID** und **Client Secret** hier rein und tippe oben auf „Mit Oura verbinden“.")
                 }
                 .font(.caption)
                 .foregroundColor(.secondary)
