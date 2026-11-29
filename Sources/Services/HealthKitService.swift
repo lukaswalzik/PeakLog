@@ -591,7 +591,7 @@ final class HealthKitService: ObservableObject {
         }
 
         let start = session.startedAt
-        let end = start.addingTimeInterval(TimeInterval(max(60, session.durationSeconds)))
+        let end = start.addingTimeInterval(TimeInterval(max(1, session.durationSeconds)))
         let config = HKWorkoutConfiguration()
         config.activityType = Self.hkActivityType(for: session.activityType)
         config.locationType = Self.hkLocationType(for: session.activityType)

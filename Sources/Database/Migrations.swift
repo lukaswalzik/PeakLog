@@ -410,6 +410,18 @@ enum Migrations {
             )
         }
 
+        migrator.registerMigration("v17_cardio_plan_session") { db in
+            try db.alter(table: "cardio_sessions") { t in
+                t.add(column: "planSessionId", .text)
+            }
+        }
+
+        migrator.registerMigration("v18_workout_routine_exercise") { db in
+            try db.alter(table: "workout_exercises") { t in
+                t.add(column: "routineExerciseId", .text)
+            }
+        }
+
         return migrator
     }
 }

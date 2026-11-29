@@ -22,11 +22,15 @@ struct RemindersSettingsView: View {
                 }
             }
 
-            Section(header: Text("Training")) {
-                Toggle("Tägliche Trainings-Erinnerung", isOn: $manager.workoutEnabled)
+            Section {
+                Toggle("Trainings-Erinnerung", isOn: $manager.workoutEnabled)
                 if manager.workoutEnabled {
                     DatePicker("Uhrzeit", selection: $manager.workoutTime, displayedComponents: .hourAndMinute)
                 }
+            } header: {
+                Text("Training")
+            } footer: {
+                Text("Mit Wochenplan erinnert PeakLog an offene Einheiten des Tages und plant beim Öffnen vier Wochen im Voraus. Ohne Wochenplan gilt die Uhrzeit täglich.")
             }
         }
         .navigationTitle("Erinnerungen")

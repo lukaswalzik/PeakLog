@@ -39,7 +39,7 @@ final class CardioStore: ObservableObject {
         let now = Date()
         let comps = isoCal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
         guard let startOfWeek = isoCal.date(from: comps) else { return [] }
-        return sessions.filter { $0.startedAt >= startOfWeek }
+        return sessions.filter { $0.startedAt >= startOfWeek && $0.startedAt <= now }
     }
 
     var minutesThisWeek: Int {
@@ -47,13 +47,7 @@ final class CardioStore: ObservableObject {
     }
 
     func hasCompletedPlannedSessionThisWeek(_ planned: CardioPlanSession) -> Bool {
-        let lowerTitle = planned.title.lowercased()
-        return sessionsThisWeek.contains { session in
-            if let notes = session.notes?.lowercased(), notes.contains(lowerTitle) {
-                return true
-            }
-            return false
-        }
+        sessionsThisWeek.contains { $0.completes(planned) }
     }
 
     var totalSessionsCount: Int {
@@ -106,8 +100,7 @@ final class CardioStore: ObservableObject {
 
     private static func loadPlans() -> [CardioPlan] {
         if let data = UserDefaults.standard.data(forKey: plansDefaultsKey),
-           let decoded = try? JSONDecoder().decode([CardioPlan].self, from: data),
-           !decoded.isEmpty {
+           let decoded = try? JSONDecoder().decode([CardioPlan].self, from: data) {
             return decoded
         }
         let starter = [CardioPlan.defaultStarterPlan()]
@@ -121,6 +114,11 @@ final class CardioStore: ObservableObject {
         if let encoded = try? JSONEncoder().encode(plans) {
             UserDefaults.standard.set(encoded, forKey: Self.plansDefaultsKey)
         }
+    }
+
+    func restorePlans(_ restoredPlans: [CardioPlan]) {
+        plans = restoredPlans
+        persistPlans()
     }
 
     func savePlan(_ plan: CardioPlan) {
@@ -215,6 +213,12 @@ final class CardioStore: ObservableObject {
             onSessionSaved?(session)
         } catch {
             errorMessage = "Cardio-Einheit konnte nicht gespeichert werden: \(error.localizedDescription)"
+        }
+    }
+
+    func saveFinishedSession(_ session: CardioSession) throws {
+        if let insertedSession = try database.insertFinishedCardioSession(session) {
+            onSessionSaved?(insertedSession)
         }
     }
 

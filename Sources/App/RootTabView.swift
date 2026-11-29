@@ -272,6 +272,7 @@ private struct ActiveCardioBanner: View {
 
                 Spacer()
 
+                let zone = cardioManager.displayedZone
                 if let bpm = heartRateReceiver.currentBPM {
                     HStack(spacing: 3) {
                         Image(systemName: "heart.fill")
@@ -283,19 +284,21 @@ private struct ActiveCardioBanner: View {
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background(cardioManager.currentZone.color.opacity(0.18))
-                    .foregroundColor(cardioManager.currentZone.color)
+                    .background((zone?.color ?? .red).opacity(0.18))
+                    .foregroundColor(zone?.color ?? .red)
                     .clipShape(Capsule())
                 }
 
-                Text(cardioManager.currentZone.shortName)
-                    .font(.caption2)
-                    .fontWeight(.bold)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(cardioManager.currentZone.color.opacity(0.16))
-                    .foregroundColor(cardioManager.currentZone.color)
-                    .clipShape(Capsule())
+                if let zone = zone {
+                    Text(zone.shortName)
+                        .font(.caption2)
+                        .fontWeight(.bold)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(zone.color.opacity(0.16))
+                        .foregroundColor(zone.color)
+                        .clipShape(Capsule())
+                }
 
                 Image(systemName: "chevron.up")
                     .font(.subheadline)

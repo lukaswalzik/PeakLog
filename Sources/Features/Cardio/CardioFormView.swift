@@ -219,20 +219,28 @@ struct CardioFormView: View {
             id: existingSession?.id ?? UUID().uuidString,
             activityType: activityType,
             startedAt: startedAt,
-            durationSeconds: max(60, durationMinutes * 60),
+            durationSeconds: resolveSeconds(durationMinutes, previous: existingSession?.durationSeconds, minimumMinutes: 1),
             distanceKm: Formatters.parseWeight(distanceText),
             avgHeartRate: Int(avgHRText.filter { $0.isNumber }),
             maxHeartRate: Int(maxHRText.filter { $0.isNumber }),
             calories: Int(caloriesText.filter { $0.isNumber }),
-            zone1Seconds: z1Minutes * 60,
-            zone2Seconds: z2Minutes * 60,
-            zone3Seconds: z3Minutes * 60,
-            zone4Seconds: z4Minutes * 60,
-            zone5Seconds: z5Minutes * 60,
+            zone1Seconds: resolveSeconds(z1Minutes, previous: existingSession?.zone1Seconds),
+            zone2Seconds: resolveSeconds(z2Minutes, previous: existingSession?.zone2Seconds),
+            zone3Seconds: resolveSeconds(z3Minutes, previous: existingSession?.zone3Seconds),
+            zone4Seconds: resolveSeconds(z4Minutes, previous: existingSession?.zone4Seconds),
+            zone5Seconds: resolveSeconds(z5Minutes, previous: existingSession?.zone5Seconds),
             notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-            workoutId: selectedWorkoutId
+            workoutId: selectedWorkoutId,
+            planSessionId: existingSession?.planSessionId
         )
         onSave(session)
         dismiss()
+    }
+
+    private func resolveSeconds(_ minutes: Int, previous: Int?, minimumMinutes: Int = 0) -> Int {
+        if let previous = previous, minutes == max(minimumMinutes, Int(round(Double(previous) / 60))) {
+            return previous
+        }
+        return max(minimumMinutes, minutes) * 60
     }
 }

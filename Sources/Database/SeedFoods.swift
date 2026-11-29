@@ -296,8 +296,24 @@ enum SeedFoods {
     }
 
     static func insertDefaultFoods(in db: Database) throws {
+        // The nutrition migration uses this before the favorites column is added.
         for item in defaultFoods() {
-            try item.insert(db, onConflict: .ignore)
+            try db.execute(
+                sql: """
+                    INSERT OR IGNORE INTO food_items
+                    (id, name, brand, barcode, servingSizeGrams,
+                     caloriesPer100g, proteinPer100g, carbsPer100g, fatPer100g,
+                     fiberPer100g, sugarPer100g, saltPer100g, vitaminCMgPer100g,
+                     calciumMgPer100g, ironMgPer100g, isCustom, createdAt)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                arguments: [
+                    item.id, item.name, item.brand, item.barcode, item.servingSizeGrams,
+                    item.caloriesPer100g, item.proteinPer100g, item.carbsPer100g, item.fatPer100g,
+                    item.fiberPer100g, item.sugarPer100g, item.saltPer100g, item.vitaminCMgPer100g,
+                    item.calciumMgPer100g, item.ironMgPer100g, item.isCustom, item.createdAt
+                ]
+            )
         }
     }
 }

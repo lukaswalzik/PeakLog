@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-enum MediaFolder: String {
+enum MediaFolder: String, Hashable {
     case exercises = "Exercises"
     case bodyweight = "Bodyweight"
 }
@@ -112,10 +112,14 @@ final class MediaStorage {
         return try? Data(contentsOf: url)
     }
 
-    func saveRawData(_ data: Data, filename: String, in folder: MediaFolder) throws {
+    func restoreImage(_ data: Data, in folder: MediaFolder) throws -> String {
+        guard UIImage(data: data) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let filename = "\(UUID().uuidString).jpg"
         let url = try folderURL(for: folder).appendingPathComponent(filename)
         try data.write(to: url, options: .atomic)
-        cache.removeObject(forKey: cacheKey(filename: filename, folder: folder))
+        return filename
     }
 
     private func downscale(image: UIImage, maxDimension: CGFloat) -> UIImage {

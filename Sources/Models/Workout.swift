@@ -108,9 +108,10 @@ struct WorkoutExercise: Identifiable, Equatable, Hashable, Codable, FetchableRec
     var restSeconds: Int
     var notes: String?
     var supersetGroup: Int?
+    var routineExerciseId: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, workoutId, exerciseId, sortOrder, restSeconds, notes, supersetGroup
+        case id, workoutId, exerciseId, sortOrder, restSeconds, notes, supersetGroup, routineExerciseId
     }
 
     enum Columns {
@@ -130,7 +131,8 @@ struct WorkoutExercise: Identifiable, Equatable, Hashable, Codable, FetchableRec
         sortOrder: Int,
         restSeconds: Int = 90,
         notes: String? = nil,
-        supersetGroup: Int? = nil
+        supersetGroup: Int? = nil,
+        routineExerciseId: String? = nil
     ) {
         self.id = id
         self.workoutId = workoutId
@@ -139,6 +141,7 @@ struct WorkoutExercise: Identifiable, Equatable, Hashable, Codable, FetchableRec
         self.restSeconds = restSeconds
         self.notes = notes
         self.supersetGroup = supersetGroup
+        self.routineExerciseId = routineExerciseId
     }
 
     init(from decoder: Decoder) throws {
@@ -150,6 +153,7 @@ struct WorkoutExercise: Identifiable, Equatable, Hashable, Codable, FetchableRec
         restSeconds = try c.decodeIfPresent(Int.self, forKey: .restSeconds) ?? 90
         notes = try c.decodeIfPresent(String.self, forKey: .notes)
         supersetGroup = try c.decodeIfPresent(Int.self, forKey: .supersetGroup)
+        routineExerciseId = try c.decodeIfPresent(String.self, forKey: .routineExerciseId)
     }
 }
 

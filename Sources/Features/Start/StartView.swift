@@ -10,8 +10,10 @@ struct StartView: View {
     @EnvironmentObject private var gymStore: GymStore
     @EnvironmentObject private var nutritionStore: NutritionStore
     @EnvironmentObject private var themeManager: ThemeManager
+    @ObservedObject private var weekStore = TrainingWeekStore.shared
 
     private enum ActiveStartSheet: Identifiable {
+        case weekPlan
         case createRoutine
         case editRoutine(RoutineWithExercises)
         case cardioForm
@@ -19,6 +21,7 @@ struct StartView: View {
 
         var id: String {
             switch self {
+            case .weekPlan: return "week-plan"
             case .createRoutine: return "create-routine"
             case .editRoutine(let item): return "edit-routine-\(item.id)"
             case .cardioForm: return "cardio-form"
@@ -42,6 +45,32 @@ struct StartView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    TimelineView(.everyMinute) { context in
+                        TodayTrainingCard(
+                            overview: TrainingWeekOverview(
+                                plan: weekStore.plan,
+                                routines: routineStore.routines,
+                                cardioPlans: cardioStore.plans,
+                                workouts: historyStore.completedWorkouts,
+                                cardioSessions: cardioStore.sessions,
+                                now: max(context.date, Date())
+                            ),
+                            editWeek: { activeSheet = .weekPlan },
+                            startRoutine: { item in
+                                if activeWorkoutManager.hasActiveWorkout {
+                                    activeWorkoutManager.isPresentingSheet = true
+                                } else {
+                                    activeWorkoutManager.startWorkout(from: item, gymId: gymStore.selectedGymId)
+                                }
+                            },
+                            startCardio: startPlannedCardio
+                        )
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+
                 Section {
                     heroQuickStartCard
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -127,13 +156,7 @@ struct StartView: View {
                         .fontWeight(.semibold)
                 ) {
                     CardioPlansSectionView(
-                        onStartSession: { planned in
-                            if activeCardioManager.hasActiveSession {
-                                activeCardioManager.isPresentingSheet = true
-                            } else {
-                                activeCardioManager.start(plannedSession: planned)
-                            }
-                        },
+                        onStartSession: startPlannedCardio,
                         compactForStartTab: true,
                         startCollapsed: themeManager.compactStartScreen
                     )
@@ -161,6 +184,10 @@ struct StartView: View {
             }
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
+                case .weekPlan:
+                    TrainingWeekEditorView(plan: weekStore.plan) { weekStore.plan = $0 }
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
                 case .createRoutine:
                     RoutineEditorView(nextSortOrder: routineStore.routines.count) { routine, exercises in
                         routineStore.saveRoutine(routine, exercises: exercises)
@@ -239,6 +266,14 @@ struct StartView: View {
             } message: {
                 Text(routineStore.errorMessage ?? activeWorkoutManager.errorMessage ?? "")
             }
+        }
+    }
+
+    private func startPlannedCardio(_ planned: CardioPlanSession) {
+        if activeCardioManager.hasActiveSession {
+            activeCardioManager.isPresentingSheet = true
+        } else {
+            activeCardioManager.start(plannedSession: planned)
         }
     }
 
@@ -328,7 +363,7 @@ struct StartView: View {
                     }
                 }
 
-                Text("Bereit fürs Training?")
+                Text("Schnellstart")
                     .font(.title3)
                     .fontWeight(.bold)
                     .foregroundColor(.white)

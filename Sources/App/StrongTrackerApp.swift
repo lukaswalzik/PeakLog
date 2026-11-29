@@ -51,6 +51,7 @@ struct StrongTrackerApp: App {
         }
         let nStore = NutritionStore(database: db)
         let wStore = WellnessStore(database: db)
+        ReminderManager.shared.bindTrainingWeek(TrainingWeekStore.shared, routines: rStore, history: hStore, cardio: cStore)
 
         let cardioManager = ActiveCardioManager()
         cardioManager.bind(

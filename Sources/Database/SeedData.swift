@@ -135,8 +135,19 @@ enum SeedData {
     }
 
     static func insertDefaultExercises(in db: Database) throws {
+        // Keep these columns compatible with the first database schema that seeds exercises.
         for exercise in defaultExercises() {
-            try exercise.insert(db, onConflict: .ignore)
+            try db.execute(
+                sql: """
+                    INSERT OR IGNORE INTO exercises
+                    (id, name, muscleGroup, equipment, defaultRestSeconds, createdAt)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                arguments: [
+                    exercise.id, exercise.name, exercise.muscleGroup.rawValue, exercise.equipment.rawValue,
+                    exercise.defaultRestSeconds, exercise.createdAt
+                ]
+            )
         }
     }
 }
