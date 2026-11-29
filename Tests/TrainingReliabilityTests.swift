@@ -1,7 +1,27 @@
+import GRDB
 import XCTest
 @testable import StrongTracker
 
 final class TrainingReliabilityTests: XCTestCase {
+    func testExistingDatabaseKeepsCardioThroughMigrations() throws {
+        let queue = try DatabaseQueue()
+        try Migrations.makeMigrator().migrate(queue, upTo: "v16_cardio_workout_link")
+        try queue.write { db in
+            try db.execute(
+                sql: "INSERT INTO cardio_sessions (id, activityType, startedAt, durationSeconds) VALUES (?, ?, ?, ?)",
+                arguments: ["existing-cardio", "walking", Date(), 1200]
+            )
+        }
+
+        let database = try AppDatabase(queue)
+        let payload = try database.exportBackupPayload()
+        XCTAssertEqual(payload.exercises.count, SeedData.defaultExercises().count)
+        XCTAssertFalse(payload.foodItems?.isEmpty ?? true)
+        XCTAssertEqual(payload.cardioSessions?.first?.id, "existing-cardio")
+        XCTAssertEqual(payload.cardioSessions?.first?.durationSeconds, 1200)
+        XCTAssertNil(payload.cardioSessions?.first?.planSessionId)
+    }
+
     func testBackupRestoresSaunaAndNewSettings() throws {
         let source = AppDatabase.makeInMemory()
         let sauna = SaunaSession(notes: "Zwei Gänge")
