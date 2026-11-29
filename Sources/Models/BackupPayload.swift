@@ -9,6 +9,8 @@ struct EmbeddedMediaFile: Codable {
 }
 
 struct BackupPayload: Codable {
+    static let currentSchemaVersion = 11
+
     var schemaVersion: Int
     var exportedAt: Date
     var exercises: [Exercise]
@@ -34,10 +36,12 @@ struct BackupPayload: Codable {
     var dayTemplates: [DayTemplate]?
     var dayTemplateItems: [DayTemplateItem]?
     var workoutHeartRateSamples: [WorkoutHeartRateSample]?
+    var saunaSessions: [SaunaSession]?
     var embeddedMedia: [EmbeddedMediaFile]?
+    var settings: BackupSettings?
 
     init(
-        schemaVersion: Int = 10,
+        schemaVersion: Int = BackupPayload.currentSchemaVersion,
         exportedAt: Date = Date(),
         exercises: [Exercise],
         routines: [Routine],
@@ -62,6 +66,7 @@ struct BackupPayload: Codable {
         dayTemplates: [DayTemplate]? = nil,
         dayTemplateItems: [DayTemplateItem]? = nil,
         workoutHeartRateSamples: [WorkoutHeartRateSample]? = nil,
+        saunaSessions: [SaunaSession]? = nil,
         embeddedMedia: [EmbeddedMediaFile]? = nil
     ) {
         self.schemaVersion = schemaVersion
@@ -89,8 +94,16 @@ struct BackupPayload: Codable {
         self.dayTemplates = dayTemplates
         self.dayTemplateItems = dayTemplateItems
         self.workoutHeartRateSamples = workoutHeartRateSamples
+        self.saunaSessions = saunaSessions
         self.embeddedMedia = embeddedMedia
     }
+}
+
+struct BackupSettings: Codable {
+    var cardioPlans: [CardioPlan]?
+    var cardioMaxHeartRate: Int?
+    var nutritionGoals: NutritionGoals?
+    var trainingWeek: TrainingWeekPlan?
 }
 
 struct BackupImportSummary: Equatable {

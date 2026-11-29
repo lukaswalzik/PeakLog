@@ -145,6 +145,7 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
     var zone5Seconds: Int
     var notes: String?
     var workoutId: String?
+    var planSessionId: String?
 
     enum Columns {
         static let id = Column(CodingKeys.id)
@@ -179,7 +180,8 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
         zone4Seconds: Int = 0,
         zone5Seconds: Int = 0,
         notes: String? = nil,
-        workoutId: String? = nil
+        workoutId: String? = nil,
+        planSessionId: String? = nil
     ) {
         self.id = id
         self.activityType = activityType
@@ -196,6 +198,19 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
         self.zone5Seconds = zone5Seconds
         self.notes = notes
         self.workoutId = workoutId
+        self.planSessionId = planSessionId
+    }
+
+    func completes(_ planned: CardioPlanSession) -> Bool {
+        guard activityType == planned.activityType,
+              durationSeconds / 60 >= planned.targetDurationMinutes else { return false }
+        if let planSessionId = planSessionId {
+            return planSessionId == planned.id
+        }
+        // Older PeakLog versions stored the plan title in the notes.
+        let title = planned.title.lowercased()
+        let note = notes?.lowercased()
+        return !title.isEmpty && (note == title || note?.hasPrefix(title + " · ") == true)
     }
 
     var totalZoneSeconds: Int {

@@ -29,10 +29,13 @@ final class ActiveCardioManager: ObservableObject {
         var plannedSession: CardioPlanSession?
         var hasTriggeredGoalHaptic: Bool
         var linkedWorkoutId: String?
+        var heartRateGaps: [DateInterval]?
     }
 
     @Published private(set) var sessionId: String? = nil
     @Published var isPresentingSheet: Bool = false
+    @Published private(set) var isSaving = false
+    @Published var saveError: String?
 
     @Published var activityType: CardioActivityType = .walking {
         didSet { persist() }
@@ -40,7 +43,7 @@ final class ActiveCardioManager: ObservableObject {
     @Published var currentZone: HeartRateZone = .z2 {
         didSet { persist() }
     }
-    @Published var autoZoneEnabled: Bool = true {
+    @Published private(set) var autoZoneEnabled: Bool = true {
         didSet { persist() }
     }
     @Published var linkedWorkoutId: String? = nil {
@@ -60,6 +63,9 @@ final class ActiveCardioManager: ObservableObject {
     @Published private(set) var hrMaxBpm: Int? = nil
 
     private var lastTickDate: Date = Date()
+    private var liveZoneValidUntil: Date?
+    private var heartRateGaps: [DateInterval] = []
+    private var pendingSaveTimeout: DispatchWorkItem?
     private var hasTriggeredGoalHaptic: Bool = false
     private var ticker: Timer?
     private var cancellables: Set<AnyCancellable> = []
@@ -81,7 +87,7 @@ final class ActiveCardioManager: ObservableObject {
     }
 
     var isAutoZoneActive: Bool {
-        autoZoneEnabled && (heartRateReceiver?.hasLiveSignal ?? false)
+        autoZoneEnabled && (liveZoneValidUntil ?? .distantPast) > Date()
     }
 
     var avgRecordedHeartRate: Int? {
@@ -123,6 +129,7 @@ final class ActiveCardioManager: ObservableObject {
 
     deinit {
         ticker?.invalidate()
+        pendingSaveTimeout?.cancel()
         if let obs = foregroundObserver {
             NotificationCenter.default.removeObserver(obs)
         }
@@ -149,7 +156,7 @@ final class ActiveCardioManager: ObservableObject {
         heartRateReceiver.sampleSubject
             .receive(on: DispatchQueue.main)
             .sink { [weak self] reading in
-                self?.handleIncomingHeartRate(reading.bpm)
+                self?.handleIncomingHeartRate(reading)
             }
             .store(in: &cancellables)
 
@@ -166,8 +173,8 @@ final class ActiveCardioManager: ObservableObject {
         activityType: CardioActivityType? = nil,
         linkedWorkoutId: String? = nil
     ) {
+        guard !hasActiveSession else { return }
         let now = Date()
-        self.sessionId = UUID().uuidString
         self.plannedSession = plannedSession
         self.activityType = plannedSession?.activityType ?? activityType ?? .walking
         self.autoZoneEnabled = true
@@ -182,6 +189,9 @@ final class ActiveCardioManager: ObservableObject {
         self.hrSampleCount = 0
         self.hrBpmSum = 0
         self.hrMaxBpm = nil
+        self.heartRateGaps = []
+        self.liveZoneValidUntil = nil
+        self.saveError = nil
 
         if let explicitId = linkedWorkoutId {
             self.linkedWorkoutId = explicitId
@@ -189,14 +199,11 @@ final class ActiveCardioManager: ObservableObject {
             self.linkedWorkoutId = resolveDefaultLinkedWorkoutId(now: now)
         }
 
-        if let bpm = heartRateReceiver?.currentBPM, autoZoneEnabled {
-            let maxHR = cardioStore?.maxHeartRate ?? 190
-            self.currentZone = HeartRateZone.clampedZone(for: bpm, maxHR: maxHR)
-            self.hrSampleCount = 1
-            self.hrBpmSum = bpm
-            self.hrMaxBpm = bpm
-        } else {
-            self.currentZone = plannedSession?.targetZone ?? .z2
+        self.currentZone = plannedSession?.targetZone ?? .z2
+        self.sessionId = UUID().uuidString
+        if let receiver = heartRateReceiver,
+           let bpm = receiver.currentBPM, let recordedAt = receiver.lastSampleAt {
+            updateLiveZone(bpm: bpm, recordedAt: recordedAt, now: now)
         }
 
         self.isPresentingSheet = true
@@ -218,7 +225,7 @@ final class ActiveCardioManager: ObservableObject {
     }
 
     func togglePause() {
-        guard hasActiveSession else { return }
+        guard hasActiveSession, !isSaving else { return }
         let now = Date()
         if isRunning {
             catchUpWallClock(now: now)
@@ -232,117 +239,151 @@ final class ActiveCardioManager: ObservableObject {
             }
             pausedAt = nil
             lastTickDate = now
+            liveZoneValidUntil = nil
             isRunning = true
             startTickerIfNeeded()
         }
         persist()
     }
 
+    func setAutoZoneEnabled(_ enabled: Bool) {
+        guard autoZoneEnabled != enabled, !isSaving else { return }
+        let now = Date()
+        catchUpWallClock(now: now)
+        lastTickDate = now
+        autoZoneEnabled = enabled
+        if enabled, let receiver = heartRateReceiver,
+           let bpm = receiver.currentBPM, let recordedAt = receiver.lastSampleAt {
+            updateLiveZone(bpm: bpm, recordedAt: recordedAt, now: now)
+        }
+    }
+
     func selectZoneManually(_ zone: HeartRateZone) {
-        guard !isAutoZoneActive else { return }
-        catchUpWallClock(now: Date())
+        guard !isAutoZoneActive, !isSaving else { return }
+        let now = Date()
+        catchUpWallClock(now: now)
+        lastTickDate = now
+        autoZoneEnabled = false
         currentZone = zone
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        persist()
     }
 
     func finish() {
-        guard hasActiveSession else { return }
-        let finishDate = Date()
-        catchUpWallClock(now: finishDate)
+        guard let id = sessionId, let cardioStore = cardioStore, !isSaving else { return }
+        if isRunning { togglePause() }
+        isSaving = true
+        saveError = nil
 
-        let capturedStart = startedAt
-        let capturedDuration = max(60, elapsedSeconds)
-        let capturedType = activityType
-        let capturedPlanned = plannedSession
-        let capturedZones = zoneSeconds
-        let capturedAvgHR = avgRecordedHeartRate
-        let capturedMaxHR = hrMaxBpm
-        let capturedLinkedWorkoutId = linkedWorkoutId
-        let maxHR = cardioStore?.maxHeartRate ?? 190
+        let finishDate = pausedAt ?? Date()
+        let planned = plannedSession
+        let notes = planned.map { $0.intensityGuide.isEmpty ? $0.title : "\($0.title) · \($0.intensityGuide)" }
+        let draft = CardioSession(
+            id: id,
+            activityType: activityType,
+            startedAt: startedAt,
+            durationSeconds: max(1, elapsedSeconds),
+            avgHeartRate: avgRecordedHeartRate,
+            maxHeartRate: hrMaxBpm,
+            zone1Seconds: zoneSeconds[.z1, default: 0],
+            zone2Seconds: zoneSeconds[.z2, default: 0],
+            zone3Seconds: zoneSeconds[.z3, default: 0],
+            zone4Seconds: zoneSeconds[.z4, default: 0],
+            zone5Seconds: zoneSeconds[.z5, default: 0],
+            notes: notes,
+            workoutId: linkedWorkoutId,
+            planSessionId: planned?.id
+        )
 
-        var sessionNotes: String? = nil
-        if let planned = capturedPlanned {
-            sessionNotes = planned.intensityGuide.isEmpty
-                ? planned.title
-                : "\(planned.title) · \(planned.intensityGuide)"
+        guard let healthKit = healthKitService, healthKit.isConnected else {
+            save(draft, to: cardioStore)
+            return
         }
 
-        let buildAndSave: (Int?, Int?, [HeartRateZone: Int]) -> Void = { [weak self] avgHR, maxRecordedHR, zones in
-            let session = CardioSession(
-                activityType: capturedType,
-                startedAt: capturedStart,
-                durationSeconds: capturedDuration,
-                avgHeartRate: avgHR,
-                maxHeartRate: maxRecordedHR,
-                zone1Seconds: zones[.z1] ?? 0,
-                zone2Seconds: zones[.z2] ?? 0,
-                zone3Seconds: zones[.z3] ?? 0,
-                zone4Seconds: zones[.z4] ?? 0,
-                zone5Seconds: zones[.z5] ?? 0,
-                notes: sessionNotes,
-                workoutId: capturedLinkedWorkoutId
-            )
-            self?.cardioStore?.save(session)
+        let shortTimeout = DispatchWorkItem { [weak self] in
+            self?.save(draft, to: cardioStore)
         }
-
-        // Clear active session immediately so UI & Live Activity close responsively
-        clearActiveSession()
-
-        // If HealthKit is connected, backfill any HR samples written while PeakLog was backgrounded
-        if let hk = healthKitService, hk.isConnected {
-            hk.fetchHeartRateSamples(from: capturedStart, to: finishDate) { samples in
-                DispatchQueue.main.async {
-                    guard !samples.isEmpty else {
-                        buildAndSave(capturedAvgHR, capturedMaxHR, capturedZones)
-                        return
-                    }
-                    let bpms = samples.map { $0.bpm }
-                    let avg = Int((Double(bpms.reduce(0, +)) / Double(bpms.count)).rounded())
-                    let maxBpm = bpms.max()
-                    // Estimate proportional zone seconds from HealthKit samples if we have rich coverage
-                    if samples.count >= 5 {
-                        var counts: [HeartRateZone: Int] = [.z1: 0, .z2: 0, .z3: 0, .z4: 0, .z5: 0]
-                        for s in samples {
-                            let z = HeartRateZone.clampedZone(for: s.bpm, maxHR: maxHR)
-                            counts[z, default: 0] += 1
-                        }
-                        var computedZones: [HeartRateZone: Int] = [:]
-                        for z in HeartRateZone.allCases {
-                            let ratio = Double(counts[z] ?? 0) / Double(samples.count)
-                            computedZones[z] = Int((Double(capturedDuration) * ratio).rounded())
-                        }
-                        buildAndSave(avg, maxBpm, computedZones)
-                    } else {
-                        buildAndSave(capturedAvgHR ?? avg, max(capturedMaxHR ?? 0, maxBpm ?? 0), capturedZones)
-                    }
-                }
+        pendingSaveTimeout = shortTimeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: shortTimeout)
+        healthKit.fetchHeartRateSamples(from: draft.startedAt, to: finishDate) { [weak self] samples in
+            DispatchQueue.main.async {
+                guard let self = self, self.pendingSaveTimeout === shortTimeout else { return }
+                let enriched = self.backfillHeartRate(for: draft, with: samples, maxHR: cardioStore.maxHeartRate)
+                self.save(enriched, to: cardioStore)
             }
-        } else {
-            buildAndSave(capturedAvgHR, capturedMaxHR, capturedZones)
         }
     }
 
+    private func save(_ session: CardioSession, to store: CardioStore) {
+        pendingSaveTimeout?.cancel()
+        pendingSaveTimeout = nil
+        do {
+            try store.saveFinishedSession(session)
+            clearActiveSession()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            saveError = "Die Einheit wurde noch nicht gespeichert. Du kannst es erneut versuchen. \(error.localizedDescription)"
+        }
+        isSaving = false
+    }
+
     func discard() {
+        guard !isSaving else { return }
         clearActiveSession()
     }
 
     // MARK: - Internal Clock & Heart Rate
 
-    private func handleIncomingHeartRate(_ bpm: Int) {
+    private func handleIncomingHeartRate(_ reading: HeartRateReading) {
         guard hasActiveSession, isRunning else { return }
-        catchUpWallClock(now: Date())
-        hrSampleCount += 1
-        hrBpmSum += bpm
-        hrMaxBpm = hrMaxBpm.map { max($0, bpm) } ?? bpm
+        let now = Date()
+        guard reading.recordedAt >= startedAt,
+              reading.recordedAt.addingTimeInterval(signalTimeout) >= now else { return }
 
+        catchUpWallClock(now: now)
+        hrSampleCount += 1
+        hrBpmSum += reading.bpm
+        hrMaxBpm = hrMaxBpm.map { max($0, reading.bpm) } ?? reading.bpm
         if autoZoneEnabled {
-            let maxHR = cardioStore?.maxHeartRate ?? 190
-            let nextZone = HeartRateZone.clampedZone(for: bpm, maxHR: maxHR)
-            if nextZone != currentZone {
-                currentZone = nextZone
-            }
+            updateLiveZone(bpm: reading.bpm, recordedAt: reading.recordedAt, now: now)
         }
+    }
+
+    private var signalTimeout: TimeInterval {
+        heartRateReceiver?.activeSource == .appleHealth
+            ? HeartRateReceiver.appleHealthTimeoutSeconds : HeartRateReceiver.signalTimeoutSeconds
+    }
+
+    private func updateLiveZone(bpm: Int, recordedAt: Date, now: Date) {
+        let validUntil = recordedAt.addingTimeInterval(signalTimeout)
+        guard validUntil > now else { return }
+        liveZoneValidUntil = validUntil
+        let zone = HeartRateZone.clampedZone(for: bpm, maxHR: cardioStore?.maxHeartRate ?? 190)
+        if zone != currentZone { currentZone = zone }
+    }
+
+    private func backfillHeartRate(
+        for draft: CardioSession,
+        with samples: [(date: Date, bpm: Int)],
+        maxHR: Int
+    ) -> CardioSession {
+        guard !samples.isEmpty else { return draft }
+        var session = draft
+        let missingSamples = samples.filter { sample in
+            heartRateGaps.contains { $0.start <= sample.date && sample.date < $0.end }
+        }
+        if !missingSamples.isEmpty {
+            let sum = missingSamples.reduce(hrBpmSum) { $0 + $1.bpm }
+            let count = hrSampleCount + missingSamples.count
+            session.avgHeartRate = Int((Double(sum) / Double(count)).rounded())
+            session.maxHeartRate = max(hrMaxBpm ?? 0, missingSamples.map(\.bpm).max() ?? 0)
+        }
+        let filled = CardioHeartRateCoverage.zoneSeconds(in: heartRateGaps, from: samples, maxHR: maxHR)
+        session.zone1Seconds += filled[.z1, default: 0]
+        session.zone2Seconds += filled[.z2, default: 0]
+        session.zone3Seconds += filled[.z3, default: 0]
+        session.zone4Seconds += filled[.z4, default: 0]
+        session.zone5Seconds += filled[.z5, default: 0]
+        return session
     }
 
     private func startTickerIfNeeded() {
@@ -366,8 +407,15 @@ final class ActiveCardioManager: ObservableObject {
             totalActive = max(0, now.timeIntervalSince(startedAt) - accumulatedPausedSeconds)
             let delta = Int(floor(now.timeIntervalSince(lastTickDate)))
             if delta > 0 {
-                zoneSeconds[currentZone, default: 0] += delta
-                lastTickDate = lastTickDate.addingTimeInterval(TimeInterval(delta))
+                let end = lastTickDate.addingTimeInterval(TimeInterval(delta))
+                let measuredEnd = min(end, liveZoneValidUntil ?? lastTickDate)
+                let covered = autoZoneEnabled
+                    ? max(0, Int(measuredEnd.timeIntervalSince(lastTickDate))) : delta
+                zoneSeconds[currentZone, default: 0] += covered
+                if covered < delta {
+                    recordHeartRateGap(from: lastTickDate.addingTimeInterval(TimeInterval(covered)), to: end)
+                }
+                lastTickDate = end
             }
         } else if let paused = pausedAt {
             totalActive = max(0, paused.timeIntervalSince(startedAt) - accumulatedPausedSeconds)
@@ -389,6 +437,14 @@ final class ActiveCardioManager: ObservableObject {
         }
     }
 
+    private func recordHeartRateGap(from start: Date, to end: Date) {
+        if let last = heartRateGaps.last, last.end == start {
+            heartRateGaps[heartRateGaps.count - 1] = DateInterval(start: last.start, end: end)
+        } else {
+            heartRateGaps.append(DateInterval(start: start, end: end))
+        }
+    }
+
     private func clearActiveSession() {
         ticker?.invalidate()
         ticker = nil
@@ -403,6 +459,9 @@ final class ActiveCardioManager: ObservableObject {
         hrSampleCount = 0
         hrBpmSum = 0
         hrMaxBpm = nil
+        heartRateGaps = []
+        liveZoneValidUntil = nil
+        saveError = nil
         hasTriggeredGoalHaptic = false
         zoneSeconds = [.z1: 0, .z2: 0, .z3: 0, .z4: 0, .z5: 0]
         UserDefaults.standard.removeObject(forKey: Self.persistenceKey)
@@ -432,7 +491,8 @@ final class ActiveCardioManager: ObservableObject {
             hrMaxBpm: hrMaxBpm,
             plannedSession: plannedSession,
             hasTriggeredGoalHaptic: hasTriggeredGoalHaptic,
-            linkedWorkoutId: linkedWorkoutId
+            linkedWorkoutId: linkedWorkoutId,
+            heartRateGaps: heartRateGaps
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.persistenceKey)
@@ -444,13 +504,12 @@ final class ActiveCardioManager: ObservableObject {
               let state = try? JSONDecoder().decode(PersistedState.self, from: data) else {
             return
         }
-        // Ignore stale sessions older than 12 hours
-        if Date().timeIntervalSince(state.startedAt) > 12 * 3600 {
+        // Keep paused drafts available for retry, even after a failed save on an earlier day.
+        if state.isRunning, Date().timeIntervalSince(state.startedAt) > 12 * 3600 {
             UserDefaults.standard.removeObject(forKey: Self.persistenceKey)
             return
         }
 
-        self.sessionId = state.sessionId
         self.activityType = state.activityType
         self.currentZone = state.currentZone
         self.autoZoneEnabled = state.autoZoneEnabled
@@ -472,6 +531,8 @@ final class ActiveCardioManager: ObservableObject {
         self.plannedSession = state.plannedSession
         self.hasTriggeredGoalHaptic = state.hasTriggeredGoalHaptic
         self.linkedWorkoutId = state.linkedWorkoutId
+        self.heartRateGaps = state.heartRateGaps ?? []
+        self.sessionId = state.sessionId
         catchUpWallClock(now: Date())
     }
 }

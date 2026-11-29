@@ -111,17 +111,19 @@ struct LiveCardioTimerView: View {
                             .padding(.top, 2)
                         }
 
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(activeCardioManager.currentZone.color)
-                                .frame(width: 10, height: 10)
-                            Text(activeCardioManager.currentZone.title)
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundColor(activeCardioManager.currentZone.color)
-                            Text("· \(activeCardioManager.currentZone.bpmRangeText(maxHR: cardioStore.maxHeartRate))")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                        if !activeCardioManager.autoZoneEnabled || activeCardioManager.isAutoZoneActive {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(activeCardioManager.currentZone.color)
+                                    .frame(width: 10, height: 10)
+                                Text(activeCardioManager.currentZone.title)
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(activeCardioManager.currentZone.color)
+                                Text("· \(activeCardioManager.currentZone.bpmRangeText(maxHR: cardioStore.maxHeartRate))")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
                         }
 
                         Text("Du kannst dieses Fenster oder PeakLog jederzeit minimieren – Timer & Dynamic Island laufen weiter.")
@@ -137,7 +139,10 @@ struct LiveCardioTimerView: View {
 
                     // Auto-Zone toggle + zone list
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle(isOn: $activeCardioManager.autoZoneEnabled) {
+                        Toggle(isOn: Binding(
+                            get: { activeCardioManager.autoZoneEnabled },
+                            set: { activeCardioManager.setAutoZoneEnabled($0) }
+                        )) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("HF-Zone automatisch nach Puls")
                                     .font(.subheadline)
@@ -146,7 +151,7 @@ struct LiveCardioTimerView: View {
                                     activeCardioManager.isAutoZoneActive
                                         ? "Aktiv · Zone wechselt automatisch (Max-HF \(cardioStore.maxHeartRate) bpm)"
                                         : (activeCardioManager.autoZoneEnabled
-                                            ? "Bereit · übernimmt automatisch sobald Live-Puls ankommt (aktuell manuell wählbar)"
+                                            ? "Wartet auf Live-Puls · tippe eine Zone für den manuellen Modus an"
                                             : "Aus · tippe eine Zone manuell an")
                                 )
                                 .font(.caption)
@@ -160,6 +165,7 @@ struct LiveCardioTimerView: View {
                         ForEach(HeartRateZone.allCases) { zone in
                             let secs = activeCardioManager.zoneSeconds[zone] ?? 0
                             let isSelected = activeCardioManager.currentZone == zone
+                                && (!activeCardioManager.autoZoneEnabled || activeCardioManager.isAutoZoneActive)
                             Button {
                                 activeCardioManager.selectZoneManually(zone)
                             } label: {
@@ -216,6 +222,12 @@ struct LiveCardioTimerView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        let unmeasuredSeconds = activeCardioManager.elapsedSeconds - activeCardioManager.zoneSeconds.values.reduce(0, +)
+                        if unmeasuredSeconds > 0 {
+                            Text("\(formatZoneTime(unmeasuredSeconds)) ohne Zonenzuordnung")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
                     }
 
                     HStack(spacing: 12) {
@@ -233,12 +245,11 @@ struct LiveCardioTimerView: View {
                         .buttonStyle(.bordered)
 
                         Button {
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
                             activeCardioManager.finish()
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "checkmark.circle.fill")
-                                Text("Speichern")
+                                Text(activeCardioManager.isSaving ? "Speichert …" : "Speichern")
                             }
                             .font(.headline)
                             .frame(maxWidth: .infinity)
@@ -263,6 +274,7 @@ struct LiveCardioTimerView: View {
                 }
                 .padding(16)
             }
+            .disabled(activeCardioManager.isSaving)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Live Cardio")
             .navigationBarTitleDisplayMode(.inline)
@@ -278,13 +290,12 @@ struct LiveCardioTimerView: View {
                 }
 
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Speichern") {
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    Button(activeCardioManager.isSaving ? "Speichert …" : "Speichern") {
                         activeCardioManager.finish()
                     }
                     .fontWeight(.semibold)
                     .foregroundColor(.green)
-                    .disabled(activeCardioManager.elapsedSeconds < 5)
+                    .disabled(activeCardioManager.elapsedSeconds < 5 || activeCardioManager.isSaving)
                 }
             }
             .alert("Cardio verwerfen?", isPresented: $isShowingDiscardAlert) {
@@ -294,6 +305,14 @@ struct LiveCardioTimerView: View {
                 Button("Weiter trainieren", role: .cancel) {}
             } message: {
                 Text("Die aktuelle Cardio-Einheit wird nicht gespeichert.")
+            }
+            .alert("Cardio konnte nicht gespeichert werden", isPresented: Binding(
+                get: { activeCardioManager.saveError != nil },
+                set: { if !$0 { activeCardioManager.saveError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(activeCardioManager.saveError ?? "")
             }
             .onAppear {
                 activeCardioManager.catchUpWallClock(now: Date())

@@ -4,7 +4,13 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-ipa:
@@ -19,6 +25,31 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Run regression tests on an iPhone simulator
+        if: github.event_name == 'pull_request'
+        run: |
+          xcrun simctl list devices available -j > available-simulators.json
+          simulator=$(python3 - <<'PY'
+          import json
+
+          with open("available-simulators.json") as file:
+              runtimes = json.load(file)["devices"]
+          for runtime in sorted(runtimes, reverse=True):
+              for device in runtimes[runtime]:
+                  if device["name"].startswith("iPhone") and device["isAvailable"]:
+                      print(device["udid"])
+                      raise SystemExit(0)
+          raise SystemExit("No available iPhone simulator")
+          PY
+          )
+          xcodebuild \
+            -project StrongTracker.xcodeproj \
+            -scheme StrongTracker \
+            -destination "id=$simulator" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            test
 
       - name: Build unsigned Release app for iphoneos
         run: |

@@ -736,17 +736,22 @@ extension AppDatabase {
                let workout = try Workout.fetchOne(db, key: id),
                let routineId = workout.routineId,
                !remainingExercises.isEmpty {
-                try RoutineExercise
-                    .filter(RoutineExercise.Columns.routineId == routineId)
-                    .deleteAll(db)
+                let routineExercises = RoutineExercise.filter(RoutineExercise.Columns.routineId == routineId)
+                let previous = try routineExercises.order(RoutineExercise.Columns.sortOrder.asc).fetchAll(db)
+                var previousByExercise = Dictionary(grouping: previous, by: \.exerciseId)
+                try routineExercises.deleteAll(db)
 
                 for (index, we) in remainingExercises.enumerated() {
+                    let targetReps = previousByExercise[we.exerciseId]?.first?.targetReps
+                    if previousByExercise[we.exerciseId]?.isEmpty == false {
+                        previousByExercise[we.exerciseId]?.removeFirst()
+                    }
                     let re = RoutineExercise(
                         routineId: routineId,
                         exerciseId: we.exerciseId,
                         sortOrder: index,
                         targetSets: max(1, setCountsByWeId[we.id] ?? 3),
-                        targetReps: nil,
+                        targetReps: targetReps,
                         restSeconds: we.restSeconds,
                         notes: we.notes
                     )
@@ -1132,7 +1137,7 @@ extension AppDatabase {
     func exportBackupPayload() throws -> BackupPayload {
         try dbWriter.read { db in
             BackupPayload(
-                schemaVersion: 10,
+                schemaVersion: BackupPayload.currentSchemaVersion,
                 exportedAt: Date(),
                 exercises: try Exercise.fetchAll(db),
                 routines: try Routine.fetchAll(db),
@@ -1156,7 +1161,8 @@ extension AppDatabase {
                 exerciseGymNotes: try ExerciseGymNote.fetchAll(db),
                 dayTemplates: try DayTemplate.fetchAll(db),
                 dayTemplateItems: try DayTemplateItem.fetchAll(db),
-                workoutHeartRateSamples: try WorkoutHeartRateSample.fetchAll(db)
+                workoutHeartRateSamples: try WorkoutHeartRateSample.fetchAll(db),
+                saunaSessions: try SaunaSession.fetchAll(db)
             )
         }
     }
@@ -1168,6 +1174,9 @@ extension AppDatabase {
             try DayTemplate.deleteAll(db)
             try ExerciseGymNote.deleteAll(db)
             try ReadinessLog.deleteAll(db)
+            if payload.saunaSessions != nil {
+                try SaunaSession.deleteAll(db)
+            }
             try BodyMeasurement.deleteAll(db)
             try SupplementLog.deleteAll(db)
             try Supplement.deleteAll(db)
@@ -1213,6 +1222,7 @@ extension AppDatabase {
             for item in payload.supplementLogs ?? [] { try item.insert(db) }
             for item in payload.bodyMeasurements ?? [] { try item.insert(db) }
             for item in payload.readinessLogs ?? [] { try item.insert(db) }
+            for item in payload.saunaSessions ?? [] { try item.insert(db) }
             for item in payload.exerciseGymNotes ?? [] { try item.insert(db) }
             for item in payload.dayTemplates ?? [] { try item.insert(db) }
             for item in payload.dayTemplateItems ?? [] { try item.insert(db) }
@@ -1281,6 +1291,19 @@ extension AppDatabase {
     func saveCardioSession(_ session: CardioSession) throws {
         try dbWriter.write { db in
             try session.save(db)
+        }
+    }
+
+    /// A restored draft may be retried after the database commit but before the UI cleared it.
+    func insertFinishedCardioSession(_ session: CardioSession) throws -> CardioSession? {
+        try dbWriter.write { db in
+            guard try !CardioSession.exists(db, key: session.id) else { return nil }
+            var session = session
+            if let workoutId = session.workoutId, try !Workout.exists(db, key: workoutId) {
+                session.workoutId = nil
+            }
+            try session.insert(db)
+            return session
         }
     }
 

@@ -45,6 +45,7 @@
 ## Funktionsumfang
 
 ### Krafttraining, Dynamic Island & Smart Coaching
+- **Heute & Trainingswoche:** Kraft- und Cardio-Einheiten pro Wochentag planen, direkt starten und die eigenen Wochenziele verfolgen. Lokale Erinnerungen richten sich bei eingerichtetem Wochenplan nach den noch offenen Einheiten.
 - **Dynamic Island & Sperrbildschirm Live Activity (`ActivityKit`):** Zeigt **Live-Herzfrequenz (BPM + HF-Zone)**, laufenden Timer, Pausentimer-Countdown, aktuelle Übung bzw. Cardio-Zielzeit & Zielzonen-Coaching live in der **Dynamic Island** (inkl. Minimal-Ansicht neben YouTube/Spotify auf dem iPhone 14 Pro) und auf dem Sperrbildschirm – für **Krafttraining UND Live-Cardio**, inkl. 1-Tap-Sprung zurück in die aktive Session.
 - **Home-Screen & Sperrbildschirm Widgets (`WidgetKit`):**
   - **Ernährung & Makros** *(Klein, Mittel + Sperrbildschirm-Ring, -Rechteck & -Inline)*: Kalorien-Ring, Protein, Carbs, Fett & Wasser heute.
@@ -85,7 +86,7 @@
 ### Datenschutz, Import & Lokales Backup
 - **100 % Local-First:** Alle Daten liegen in einer lokalen SQLite-Datenbank auf dem iPhone; API-Keys und OAuth-Tokens werden lokal gespeichert und nur bei Nutzung direkt an die jeweilige API (Mistral / Oura / Open Food Facts) gesendet.
 - **Strong-App CSV-Import:** Direkter Umstieg aus der Strong-App (`strong.csv`, v5 & v6, EN/DE, `,` oder `;`, kg & lbs) mit Vorschau, automatischer Übungszuordnung, RPE→RIR-Konvertierung und Duplikat-Erkennung – bestehende Daten bleiben erhalten.
-- **JSON-Komplett-Backup:** Export & Import aller Trainings-, Ernährungs-, Herzfrequenz- und Wellness-Daten — optional inkl. aller eigenen Übungs- und Fortschrittsfotos.
+- **JSON-Komplett-Backup:** Training, Sauna, Herzfrequenz, Ernährung, Cardio-Pläne, Ernährungsziele und Trainingswoche exportieren und wiederherstellen. Eigene Übungs- und Fortschrittsfotos lassen sich optional einbetten.
 
 ---
 
@@ -131,14 +132,14 @@ open StrongTracker.xcodeproj
 - **Widgets, Live Activities & Dynamic Island:** `WidgetKit` + `ActivityKit` Extension (`LiveActivityExtension/`) mit App-Group-Sync (`group.com.local.strongtracker`)
 - **Health & Sensorik:** `HealthKit` (`HKAnchoredObjectQuery`, `HKObserverQuery` + Background Delivery, `HKWorkoutBuilder`) & `Darwin` Dual-Stack UDP Socket (`DispatchSourceRead`)
 - **Diagramme:** Swift Charts
-- **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v16`)
+- **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v17`)
 - **Projektverwaltung:** [XcodeGen](https://github.com/yonaskolb/XcodeGen) ([`project.yml`](project.yml)) – keine `.xcodeproj`-Dateien im Repository
 - **CI/CD:** GitHub Actions ([`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml)) baut bei jedem Push auf `main` automatisch `PeakLog.ipa`
 
 ```text
 Sources/
 ├── App/                  # StrongTrackerApp, RootTabView, ActiveWorkoutBanner & ActiveCardioBanner
-├── Database/             # AppDatabase, Migrations (v1–v16), SeedData (100 Übungen), SeedFoods
+├── Database/             # AppDatabase, Migrations (v1–v17), SeedData (100 Übungen), SeedFoods
 ├── Models/               # Workout, HeartRateSample, CardioSession, CardioPlan, Nutrition, Wellness, BackupPayload
 ├── Services/             # ActiveWorkoutManager, ActiveCardioManager, HealthKitService, HeartRateReceiver, WorkoutLiveActivityManager, WidgetDataSyncManager, ThemeManager, StrongCSVImportService, MistralAI, Oura, Backup
 ├── Shared/               # Theme, Formatters, 1RM-Rechner, WorkoutActivityAttributes, PeakLogWidgetSnapshot, Komponenten

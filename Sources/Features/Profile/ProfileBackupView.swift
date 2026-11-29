@@ -509,6 +509,8 @@ private struct ProfileTrainingSettingsView: View {
 
 private struct ProfileDataBackupView: View {
     @EnvironmentObject private var historyStore: HistoryStore
+    @EnvironmentObject private var cardioStore: CardioStore
+    @EnvironmentObject private var nutritionStore: NutritionStore
 
     @State private var exportDocument: StrongTrackerBackupDocument? = nil
     @State private var exportIncludesPhotos: Bool = false
@@ -626,7 +628,7 @@ private struct ProfileDataBackupView: View {
             }
         } message: { payload in
             let photoCount = payload.embeddedMedia?.count ?? 0
-            Text("Alle aktuellen Daten werden durch das Backup ersetzt (\(payload.exercises.count) Übungen, \(payload.routines.count) Routinen, \(payload.workouts.count) Workouts, \(photoCount) Fotos).")
+            Text("Die im Backup enthaltenen Datenbereiche werden ersetzt (\(payload.exercises.count) Übungen, \(payload.routines.count) Routinen, \(payload.workouts.count) Workouts, \(photoCount) eingebettete Fotos).")
         }
         .alert(statusAlertTitle, isPresented: $isShowingStatusAlert) {
             Button("OK", role: .cancel) {}
@@ -637,7 +639,17 @@ private struct ProfileDataBackupView: View {
 
     private func prepareExport(includePhotos: Bool) {
         do {
-            let data = try BackupService.exportJSONData(from: historyStore.database, includePhotos: includePhotos)
+            let settings = BackupSettings(
+                cardioPlans: cardioStore.plans,
+                cardioMaxHeartRate: cardioStore.maxHeartRate,
+                nutritionGoals: nutritionStore.goals,
+                trainingWeek: TrainingWeekStore.shared.plan
+            )
+            let data = try BackupService.exportJSONData(
+                from: historyStore.database,
+                settings: settings,
+                includePhotos: includePhotos
+            )
             exportIncludesPhotos = includePhotos
             exportDocument = StrongTrackerBackupDocument(data: data)
             isShowingExporter = true
@@ -674,6 +686,18 @@ private struct ProfileDataBackupView: View {
     private func performImport(_ payload: BackupPayload) {
         do {
             let summary = try BackupService.importPayload(payload, into: historyStore.database)
+            if let plans = payload.settings?.cardioPlans {
+                cardioStore.restorePlans(plans)
+            }
+            if let maxHR = payload.settings?.cardioMaxHeartRate, (120...220).contains(maxHR) {
+                cardioStore.maxHeartRate = maxHR
+            }
+            if let goals = payload.settings?.nutritionGoals {
+                nutritionStore.goals = goals
+            }
+            if let week = payload.settings?.trainingWeek {
+                TrainingWeekStore.shared.plan = week
+            }
             showStatus(
                 title: "Import abgeschlossen",
                 message: "\(summary.exerciseCount) Übungen, \(summary.routineCount) Routinen, \(summary.workoutCount) Workouts und \(summary.mediaCount) Fotos wurden wiederhergestellt."
