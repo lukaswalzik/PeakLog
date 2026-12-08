@@ -656,9 +656,21 @@ struct WorkoutDetailView: View {
                     Text(item.exercise.name)
                         .font(.headline)
                         .foregroundColor(.accentColor)
-                    Text("\(item.exercise.muscleGroup.displayName) · \(item.exercise.equipment.displayName)")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 6) {
+                        Text("\(item.exercise.muscleGroup.displayName) · \(item.exercise.equipment.displayName)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if item.exercise.isPerSide {
+                            Text("×2 pro Seite")
+                                .font(.caption2)
+                                .fontWeight(.semibold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.14))
+                                .foregroundColor(.accentColor)
+                                .clipShape(Capsule())
+                        }
+                    }
                 }
             }
 

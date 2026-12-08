@@ -327,7 +327,7 @@ struct EditCompletedWorkoutView: View {
             HStack(spacing: 8) {
                 Text("Satz")
                     .frame(width: 34, alignment: .center)
-                Text("kg")
+                Text(exercises[exIndex].exercise.isPerSide ? "kg/Seite" : "kg")
                     .frame(maxWidth: .infinity, alignment: .center)
                 Text("Wdh.")
                     .frame(maxWidth: .infinity, alignment: .center)

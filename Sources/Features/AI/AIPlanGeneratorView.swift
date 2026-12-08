@@ -230,7 +230,8 @@ struct AIPlanGeneratorView: View {
                         muscleGroup: .other,
                         equipment: .other,
                         defaultRestSeconds: spec.restSeconds,
-                        isCustom: true
+                        isCustom: true,
+                        isPerSide: Exercise.isLikelyPerSide(name: spec.exerciseName, equipment: .other)
                     )
                     exerciseStore.save(created)
                     exerciseId = created.id

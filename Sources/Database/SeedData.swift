@@ -2,6 +2,39 @@ import Foundation
 import GRDB
 
 enum SeedData {
+    /// Seed exercises where users typically log the weight of one dumbbell/arm/leg while working both sides (×2 volume).
+    static let defaultPerSideExerciseIds: Set<String> = [
+        // Brust (2 Kurzhanteln)
+        "seed-bench-press-dumbbell",
+        "seed-incline-bench-dumbbell",
+        "seed-dumbbell-fly",
+        // Rücken (einarmig / 2 Kurzhanteln)
+        "seed-single-arm-cable-row",
+        "seed-dumbbell-row",
+        "seed-shrugs-dumbbell",
+        // Schultern (2 Kurzhanteln / einarmig am Kabel)
+        "seed-overhead-press-dumbbell",
+        "seed-arnold-press",
+        "seed-lateral-raise-dumbbell",
+        "seed-lateral-raise-cable",
+        "seed-front-raise-dumbbell",
+        // Beine (2 Kurzhanteln / einbeinig)
+        "seed-rdl-dumbbell",
+        "seed-bulgarian-split-squat",
+        "seed-lunges-dumbbell",
+        // Bizeps (2 Kurzhanteln / einarmig)
+        "seed-dumbbell-curl",
+        "seed-incline-dumbbell-curl",
+        "seed-hammer-curl",
+        "seed-concentration-curl",
+        "seed-bayesian-cable-curl",
+        // Trizeps (einarmig)
+        "seed-single-arm-triceps-cable",
+        "seed-triceps-kickbacks",
+        // Core (links & rechts)
+        "seed-cable-woodchopper"
+    ]
+
     static func defaultExercises(createdAt: Date = Date()) -> [Exercise] {
         let items: [(String, String, MuscleGroup, Equipment, Int)] = [
             // Brust
@@ -128,15 +161,57 @@ enum SeedData {
                 defaultRestSeconds: rest,
                 isCustom: false,
                 isArchived: false,
+                isPerSide: defaultPerSideExerciseIds.contains(id),
                 notes: nil,
                 createdAt: createdAt
             )
         }
     }
 
+    /// Schema-safe seeding compatible with early migrations (v1/v13/v15) as well as v17+ (`isPerSide`).
     static func insertDefaultExercises(in db: Database) throws {
+        let hasIsPerSide = try db.columns(in: "exercises").contains { $0.name == "isPerSide" }
         for exercise in defaultExercises() {
-            try exercise.insert(db, onConflict: .ignore)
+            if hasIsPerSide {
+                try db.execute(
+                    sql: """
+                        INSERT OR IGNORE INTO exercises
+                        (id, name, muscleGroup, equipment, defaultRestSeconds, isCustom, isArchived, isPerSide, notes, createdAt)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                    arguments: [
+                        exercise.id,
+                        exercise.name,
+                        exercise.muscleGroup.rawValue,
+                        exercise.equipment.rawValue,
+                        exercise.defaultRestSeconds,
+                        exercise.isCustom,
+                        exercise.isArchived,
+                        exercise.isPerSide,
+                        exercise.notes,
+                        exercise.createdAt
+                    ]
+                )
+            } else {
+                try db.execute(
+                    sql: """
+                        INSERT OR IGNORE INTO exercises
+                        (id, name, muscleGroup, equipment, defaultRestSeconds, isCustom, isArchived, notes, createdAt)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                    arguments: [
+                        exercise.id,
+                        exercise.name,
+                        exercise.muscleGroup.rawValue,
+                        exercise.equipment.rawValue,
+                        exercise.defaultRestSeconds,
+                        exercise.isCustom,
+                        exercise.isArchived,
+                        exercise.notes,
+                        exercise.createdAt
+                    ]
+                )
+            }
         }
     }
 }

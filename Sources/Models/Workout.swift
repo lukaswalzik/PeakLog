@@ -306,10 +306,11 @@ struct WorkoutDetail: Identifiable, Equatable, Hashable {
 
     var totalVolumeKg: Double {
         exercises.reduce(0.0) { sum, ex in
-            sum + ex.sets.filter { $0.isCompleted }.reduce(0.0) { setSum, set in
+            let mult = ex.exercise.volumeMultiplier
+            return sum + ex.sets.filter { $0.isCompleted }.reduce(0.0) { setSum, set in
                 let w = set.weightKg ?? 0
                 let r = Double(set.reps ?? 0)
-                return setSum + (w * r)
+                return setSum + (w * r * mult)
             }
         }
     }

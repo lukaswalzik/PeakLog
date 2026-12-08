@@ -10,8 +10,8 @@ enum OneRepMaxCalculator {
         return weightKg * (1.0 + Double(reps) / 30.0)
     }
 
-    static func setVolume(weightKg: Double?, reps: Int?) -> Double {
+    static func setVolume(weightKg: Double?, reps: Int?, multiplier: Double = 1.0) -> Double {
         guard let w = weightKg, let r = reps, w > 0, r > 0 else { return 0 }
-        return w * Double(r)
+        return w * Double(r) * multiplier
     }
 }

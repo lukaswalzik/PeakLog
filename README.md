@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.21.2-34C759?style=for-the-badge" alt="Version 0.21.2" />
+  <img src="https://img.shields.io/badge/Version-0.22.0-34C759?style=for-the-badge" alt="Version 0.22.0" />
   <img src="https://img.shields.io/badge/iOS-16.5%2B-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="iOS 16.5+" />
   <img src="https://img.shields.io/badge/Swift-5%20%7C%20SwiftUI-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 5 SwiftUI" />
   <img src="https://img.shields.io/badge/Database-GRDB%20%2F%20SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite GRDB" />
@@ -175,14 +175,14 @@ printf "132" | nc -u -w1 127.0.0.1 49153
 - **Live Activities & Widgets:** `ActivityKit` + `WidgetKit` Extension (`LiveActivityExtension/`) mit App-Group-Sync (`group.com.local.strongtracker`)
 - **Health & Sensorik:** `HealthKit` (`HKAnchoredObjectQuery`, `HKObserverQuery` + Background Delivery, `HKWorkoutBuilder`) & `Darwin` Dual-Stack UDP Socket (`DispatchSourceRead`)
 - **Diagramme & Sicherheit:** Swift Charts, `CryptoKit` (OAuth2 PKCE `S256`), Keychain-Speicherung
-- **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v16`)
+- **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v17`)
 - **Projektverwaltung:** [XcodeGen](https://github.com/yonaskolb/XcodeGen) ([`project.yml`](project.yml)) – keine eingecheckten `.xcodeproj`-Dateien
 - **CI/CD:** GitHub Actions ([`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml)) erzeugt bei jedem Push auf `main` automatisch **`PeakLog-ipa`** und **`PeakLog-Sideload-ipa`**
 
 ```text
 Sources/
 ├── App/                  # StrongTrackerApp, RootTabView, ActiveWorkoutBanner & ActiveCardioBanner
-├── Database/             # AppDatabase, Migrations (v1–v16), SeedData (100 Übungen), SeedFoods
+├── Database/             # AppDatabase, Migrations (v1–v17), SeedData (100 Übungen), SeedFoods
 ├── Models/               # Workout, HeartRateSample, CardioSession, CardioPlan, Nutrition, Wellness, BackupPayload
 ├── Services/             # ActiveWorkoutManager, ActiveCardioManager, HealthKitService, HeartRateReceiver,
 │                         # WorkoutLiveActivityManager, WidgetDataSyncManager, ThemeManager,

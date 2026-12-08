@@ -12,6 +12,7 @@ struct ExerciseFormView: View {
     @State private var muscleGroup: MuscleGroup
     @State private var equipment: Equipment
     @State private var defaultRestSeconds: Int
+    @State private var isPerSide: Bool
     @State private var notes: String
 
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
@@ -26,6 +27,7 @@ struct ExerciseFormView: View {
         _muscleGroup = State(initialValue: existingExercise?.muscleGroup ?? .chest)
         _equipment = State(initialValue: existingExercise?.equipment ?? .barbell)
         _defaultRestSeconds = State(initialValue: existingExercise?.defaultRestSeconds ?? 90)
+        _isPerSide = State(initialValue: existingExercise?.isPerSide ?? false)
         _notes = State(initialValue: existingExercise?.notes ?? "")
         _previewImage = State(
             initialValue: MediaStorage.shared.loadImage(
@@ -126,6 +128,13 @@ struct ExerciseFormView: View {
                     }
                 }
 
+                Section(
+                    header: Text("Volumen-Berechnung"),
+                    footer: Text("Für einarmige/einbeinige Übungen oder Kurzhanteln, bei denen du das Gewicht pro Seite einträgst. Das bewegte Gesamtvolumen wird automatisch verdoppelt (×2), während Bestgewicht & 1RM pro Seite bleiben.")
+                ) {
+                    Toggle("Gewicht pro Seite (×2 Volumen)", isOn: $isPerSide)
+                }
+
                 Section(header: Text("Pausentimer")) {
                     Stepper(
                         value: $defaultRestSeconds,
@@ -209,6 +218,7 @@ struct ExerciseFormView: View {
             defaultRestSeconds: defaultRestSeconds,
             isCustom: existingExercise?.isCustom ?? true,
             isArchived: existingExercise?.isArchived ?? false,
+            isPerSide: isPerSide,
             notes: normalizedNotes,
             imageFilename: finalImageFilename,
             createdAt: existingExercise?.createdAt ?? Date()

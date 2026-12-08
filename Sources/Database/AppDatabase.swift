@@ -991,6 +991,9 @@ extension AppDatabase {
 
         guard !rows.isEmpty else { return .empty }
 
+        let exercise = try Exercise.fetchOne(db, key: exerciseId)
+        let volumeMultiplier = exercise?.volumeMultiplier ?? 1.0
+
         let weIds: [String] = rows.map { $0["weId"] }
         let allSets = try WorkoutSet
             .filter(weIds.contains(WorkoutSet.Columns.workoutExerciseId) && WorkoutSet.Columns.isCompleted == true)
@@ -1025,7 +1028,11 @@ extension AppDatabase {
                 let w = set.weightKg ?? 0
                 let r = set.reps ?? 0
                 let est1RM = OneRepMaxCalculator.estimatedOneRepMax(weightKg: w, reps: r)
-                let vol = OneRepMaxCalculator.setVolume(weightKg: set.weightKg, reps: set.reps)
+                let vol = OneRepMaxCalculator.setVolume(
+                    weightKg: set.weightKg,
+                    reps: set.reps,
+                    multiplier: volumeMultiplier
+                )
 
                 if w > sessionBestWeight { sessionBestWeight = w }
                 if est1RM > sessionBest1RM { sessionBest1RM = est1RM }

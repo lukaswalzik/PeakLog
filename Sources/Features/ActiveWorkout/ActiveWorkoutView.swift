@@ -428,6 +428,17 @@ struct ActiveWorkoutView: View {
                             .font(.headline)
                             .foregroundColor(.accentColor)
 
+                        if exerciseDetail.exercise.isPerSide {
+                            Text("×2 pro Seite")
+                                .font(.caption2)
+                                .fontWeight(.semibold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.14))
+                                .foregroundColor(.accentColor)
+                                .clipShape(Capsule())
+                        }
+
                         if let group = supersetGroup {
                             Text("Supersatz \(group)")
                                 .font(.caption2)
@@ -463,6 +474,15 @@ struct ActiveWorkoutView: View {
                 }
 
                 Menu {
+                    Button {
+                        activeWorkoutManager.toggleExercisePerSide(exerciseDetail.exercise)
+                    } label: {
+                        Label(
+                            exerciseDetail.exercise.isPerSide ? "Pro Seite (×2 Volumen) ✓" : "Pro Seite (×2 Volumen)",
+                            systemImage: exerciseDetail.exercise.isPerSide ? "checkmark.circle.fill" : "arrow.left.and.right.circle"
+                        )
+                    }
+
                     Button {
                         openPlateCalculator(for: exerciseDetail, set: nil)
                     } label: {
@@ -600,7 +620,9 @@ struct ActiveWorkoutView: View {
                     .frame(width: 30, alignment: .center)
                 Text("Vorher")
                     .frame(maxWidth: .infinity, alignment: .center)
-                Text("kg")
+                Text(exerciseDetail.exercise.isPerSide ? "kg/Seite" : "kg")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(width: 64, alignment: .center)
                 Text("Wdh.")
                     .frame(width: 48, alignment: .center)

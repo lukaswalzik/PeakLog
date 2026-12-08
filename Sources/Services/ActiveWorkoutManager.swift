@@ -294,6 +294,16 @@ final class ActiveWorkoutManager: ObservableObject {
         }
     }
 
+    func toggleExercisePerSide(_ exercise: Exercise) {
+        var updated = exercise
+        updated.isPerSide.toggle()
+        do {
+            try database.saveExercise(updated)
+        } catch {
+            errorMessage = "Übung konnte nicht aktualisiert werden: \(error.localizedDescription)"
+        }
+    }
+
     func addWarmupSets(for exerciseDetail: WorkoutExerciseDetail) {
         // Determine working weight from first non-warmup set, or from previous session's top set
         let workingWeight: Double = exerciseDetail.sets

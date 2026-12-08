@@ -1036,6 +1036,7 @@ enum StrongCSVImportService {
             defaultRestSeconds: defaultRest,
             isCustom: true,
             isArchived: false,
+            isPerSide: Exercise.isLikelyPerSide(name: trimmed, equipment: equipment),
             notes: "Aus Strong-App importiert",
             createdAt: createdAt
         )

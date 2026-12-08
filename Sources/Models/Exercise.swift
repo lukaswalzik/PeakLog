@@ -88,9 +88,20 @@ struct Exercise: Identifiable, Equatable, Hashable, Codable, FetchableRecord, Pe
     var defaultRestSeconds: Int
     var isCustom: Bool
     var isArchived: Bool
+    var isPerSide: Bool
     var notes: String?
     var imageFilename: String?
     var createdAt: Date
+
+    /// Multiplier applied when computing moved volume (2.0 for unilateral / per-side weights, 1.0 otherwise).
+    var volumeMultiplier: Double {
+        isPerSide ? 2.0 : 1.0
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, muscleGroup, equipment, defaultRestSeconds
+        case isCustom, isArchived, isPerSide, notes, imageFilename, createdAt
+    }
 
     enum Columns {
         static let id = Column(CodingKeys.id)
@@ -100,6 +111,7 @@ struct Exercise: Identifiable, Equatable, Hashable, Codable, FetchableRecord, Pe
         static let defaultRestSeconds = Column(CodingKeys.defaultRestSeconds)
         static let isCustom = Column(CodingKeys.isCustom)
         static let isArchived = Column(CodingKeys.isArchived)
+        static let isPerSide = Column(CodingKeys.isPerSide)
         static let notes = Column(CodingKeys.notes)
         static let imageFilename = Column(CodingKeys.imageFilename)
         static let createdAt = Column(CodingKeys.createdAt)
@@ -113,6 +125,7 @@ struct Exercise: Identifiable, Equatable, Hashable, Codable, FetchableRecord, Pe
         defaultRestSeconds: Int = 90,
         isCustom: Bool = true,
         isArchived: Bool = false,
+        isPerSide: Bool = false,
         notes: String? = nil,
         imageFilename: String? = nil,
         createdAt: Date = Date()
@@ -124,8 +137,46 @@ struct Exercise: Identifiable, Equatable, Hashable, Codable, FetchableRecord, Pe
         self.defaultRestSeconds = defaultRestSeconds
         self.isCustom = isCustom
         self.isArchived = isArchived
+        self.isPerSide = isPerSide
         self.notes = notes
         self.imageFilename = imageFilename
         self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        muscleGroup = try c.decode(MuscleGroup.self, forKey: .muscleGroup)
+        equipment = try c.decode(Equipment.self, forKey: .equipment)
+        defaultRestSeconds = try c.decode(Int.self, forKey: .defaultRestSeconds)
+        isCustom = try c.decode(Bool.self, forKey: .isCustom)
+        isArchived = try c.decode(Bool.self, forKey: .isArchived)
+        isPerSide = try c.decodeIfPresent(Bool.self, forKey: .isPerSide) ?? false
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        imageFilename = try c.decodeIfPresent(String.self, forKey: .imageFilename)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+    }
+
+    /// Heuristic for auto-detecting unilateral or dual-dumbbell exercises where users log the weight per side/hand.
+    static func isLikelyPerSide(name: String, equipment: Equipment) -> Bool {
+        let lower = name.lowercased()
+        let explicitUnilateralKeywords = [
+            "einarmig", "einbeinig", "single arm", "single-arm", "one arm", "one-arm",
+            "single leg", "single-leg", "unilateral", "pro seite", "per side",
+            "split squat", "bulgarian", "ausfallschritt", "lunge",
+            "konzentrationscurl", "concentration curl", "kickback",
+            "woodchopper", "bayesian"
+        ]
+        if explicitUnilateralKeywords.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        if equipment == .dumbbell {
+            let singleDumbbellKeywords = [
+                "goblet", "überzug", "überzüge", "pullover", "überkopf", "overhead triceps"
+            ]
+            return !singleDumbbellKeywords.contains(where: { lower.contains($0) })
+        }
+        return false
     }
 }

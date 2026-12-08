@@ -410,6 +410,38 @@ enum Migrations {
             )
         }
 
+        migrator.registerMigration("v17_exercise_per_side") { db in
+            try db.alter(table: "exercises") { t in
+                t.add(column: "isPerSide", .boolean).notNull().defaults(to: false)
+            }
+
+            // Mark default unilateral / dual-dumbbell seed exercises as per-side (×2 volume)
+            for id in SeedData.defaultPerSideExerciseIds {
+                try db.execute(
+                    sql: "UPDATE exercises SET isPerSide = 1 WHERE id = ?",
+                    arguments: [id]
+                )
+            }
+
+            // Auto-detect existing custom exercises (e.g. "Einarmiges ...", Kurzhantel exercises)
+            let customRows = try Row.fetchAll(
+                db,
+                sql: "SELECT id, name, equipment FROM exercises WHERE isCustom = 1"
+            )
+            for row in customRows {
+                let id: String = row["id"]
+                let name: String = row["name"]
+                let equipmentRaw: String = row["equipment"]
+                let equipment = Equipment(rawValue: equipmentRaw) ?? .other
+                if Exercise.isLikelyPerSide(name: name, equipment: equipment) {
+                    try db.execute(
+                        sql: "UPDATE exercises SET isPerSide = 1 WHERE id = ?",
+                        arguments: [id]
+                    )
+                }
+            }
+        }
+
         return migrator
     }
 }

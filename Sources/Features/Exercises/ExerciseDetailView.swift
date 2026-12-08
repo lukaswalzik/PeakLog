@@ -104,6 +104,9 @@ struct ExerciseDetailView: View {
         .onChange(of: historyStore.completedWorkouts.count) { _ in
             stats = historyStore.fetchStats(forExerciseId: exercise.id)
         }
+        .onChange(of: currentExercise.isPerSide) { _ in
+            stats = historyStore.fetchStats(forExerciseId: exercise.id)
+        }
     }
 
     private var heroImageCard: some View {
@@ -225,6 +228,17 @@ struct ExerciseDetailView: View {
                     .padding(.vertical, 4)
                     .background(Color(uiColor: .tertiarySystemFill))
                     .clipShape(Capsule())
+
+                if currentExercise.isPerSide {
+                    Text("×2 pro Seite")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.accentColor.opacity(0.14))
+                        .foregroundColor(.accentColor)
+                        .clipShape(Capsule())
+                }
 
                 Spacer()
 
