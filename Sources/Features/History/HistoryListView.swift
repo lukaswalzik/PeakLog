@@ -75,10 +75,44 @@ struct HistoryListView: View {
                 }
 
                 if selectedMode == .strength {
-                    if !gymStore.gyms.isEmpty {
-                        gymFilterBar
+                    VStack(spacing: 0) {
+                        if !gymStore.gyms.isEmpty {
+                            gymFilterBar
+                        }
+                        strengthHistoryContent
                     }
-                    strengthHistoryContent
+                    .sheet(item: $activeSheet) { sheet in
+                        switch sheet {
+                        case .createWorkout:
+                            EditCompletedWorkoutView(detail: nil, defaultGymId: gymStore.selectedGymId)
+                                .tint(themeManager.preset.accentColor)
+                                .preferredColorScheme(themeManager.appearance.colorScheme)
+                        case .editWorkout(let detail):
+                            EditCompletedWorkoutView(detail: detail)
+                                .tint(themeManager.preset.accentColor)
+                                .preferredColorScheme(themeManager.appearance.colorScheme)
+                        }
+                    }
+                    .alert(
+                        "Workout löschen?",
+                        isPresented: Binding(
+                            get: { workoutToDelete != nil },
+                            set: { isPresented in
+                                if !isPresented { workoutToDelete = nil }
+                            }
+                        ),
+                        presenting: workoutToDelete
+                    ) { detail in
+                        Button("Löschen", role: .destructive) {
+                            historyStore.deleteWorkout(id: detail.id)
+                            workoutToDelete = nil
+                        }
+                        Button("Abbrechen", role: .cancel) {
+                            workoutToDelete = nil
+                        }
+                    } message: { detail in
+                        Text("Das Workout „\(detail.workout.name)“ wird dauerhaft gelöscht.")
+                    }
                 } else if selectedMode == .cardio {
                     CardioOverviewView()
                 } else {
@@ -107,38 +141,6 @@ struct HistoryListView: View {
                     }
                     .accessibilityLabel("Trainingskalender")
                 }
-            }
-            .sheet(item: $activeSheet) { sheet in
-                switch sheet {
-                case .createWorkout:
-                    EditCompletedWorkoutView(detail: nil, defaultGymId: gymStore.selectedGymId)
-                        .tint(themeManager.preset.accentColor)
-                        .preferredColorScheme(themeManager.appearance.colorScheme)
-                case .editWorkout(let detail):
-                    EditCompletedWorkoutView(detail: detail)
-                        .tint(themeManager.preset.accentColor)
-                        .preferredColorScheme(themeManager.appearance.colorScheme)
-                }
-            }
-            .alert(
-                "Workout löschen?",
-                isPresented: Binding(
-                    get: { workoutToDelete != nil },
-                    set: { isPresented in
-                        if !isPresented { workoutToDelete = nil }
-                    }
-                ),
-                presenting: workoutToDelete
-            ) { detail in
-                Button("Löschen", role: .destructive) {
-                    historyStore.deleteWorkout(id: detail.id)
-                    workoutToDelete = nil
-                }
-                Button("Abbrechen", role: .cancel) {
-                    workoutToDelete = nil
-                }
-            } message: { detail in
-                Text("Das Workout „\(detail.workout.name)“ wird dauerhaft gelöscht.")
             }
         }
     }

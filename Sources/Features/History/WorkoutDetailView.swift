@@ -399,7 +399,9 @@ struct WorkoutDetailView: View {
                     }
 
                     Button {
-                        activeSheet = .addCardioManual
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            activeSheet = .addCardioManual
+                        }
                     } label: {
                         Label("Cardio manuell eintragen", systemImage: "plus.circle")
                     }
@@ -470,9 +472,24 @@ struct WorkoutDetailView: View {
 
                 Spacer()
 
+                Button {
+                    activeSheet = .editCardio(session)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.subheadline)
+                        .foregroundColor(.accentColor)
+                        .padding(6)
+                        .background(Color.accentColor.opacity(0.12))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cardio bearbeiten")
+
                 Menu {
                     Button {
-                        activeSheet = .editCardio(session)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            activeSheet = .editCardio(session)
+                        }
                     } label: {
                         Label("Bearbeiten", systemImage: "pencil")
                     }
@@ -540,9 +557,6 @@ struct WorkoutDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .onTapGesture {
-            activeSheet = .editCardio(session)
-        }
     }
 
     private var heartRateCard: some View {

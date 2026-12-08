@@ -298,9 +298,24 @@ struct SaunaOverviewView: View {
 
                 Spacer()
 
+                Button {
+                    activeSheet = .edit(session)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.subheadline)
+                        .foregroundColor(.accentColor)
+                        .padding(6)
+                        .background(Color.accentColor.opacity(0.12))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sauna-Session bearbeiten")
+
                 Menu {
                     Button {
-                        activeSheet = .edit(session)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            activeSheet = .edit(session)
+                        }
                     } label: {
                         Label("Bearbeiten", systemImage: "pencil")
                     }
