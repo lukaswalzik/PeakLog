@@ -209,7 +209,21 @@ enum Migrations {
             try db.create(index: "idx_food_items_barcode", on: "food_items", columns: ["barcode"])
             try db.create(index: "idx_food_log_entries_loggedAt", on: "food_log_entries", columns: ["loggedAt"])
 
-            try SeedFoods.insertDefaultFoods(in: db)
+            // v6 predates favorites. A current FoodItem would also encode the v7 column.
+            for food in SeedFoods.defaultFoods() {
+                try db.execute(sql: """
+                    INSERT INTO food_items (
+                        id, name, brand, barcode, servingSizeGrams, caloriesPer100g,
+                        proteinPer100g, carbsPer100g, fatPer100g, fiberPer100g, sugarPer100g,
+                        saltPer100g, vitaminCMgPer100g, calciumMgPer100g, ironMgPer100g, isCustom, createdAt
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, arguments: [
+                        food.id, food.name, food.brand, food.barcode, food.servingSizeGrams, food.caloriesPer100g,
+                        food.proteinPer100g, food.carbsPer100g, food.fatPer100g, food.fiberPer100g, food.sugarPer100g,
+                        food.saltPer100g, food.vitaminCMgPer100g, food.calciumMgPer100g, food.ironMgPer100g,
+                        food.isCustom, food.createdAt
+                    ])
+            }
         }
 
         migrator.registerMigration("v7_nutrition_meals_and_favorites") { db in
