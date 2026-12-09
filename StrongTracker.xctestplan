@@ -1,0 +1,20 @@
+{
+  "configurations": [
+    {
+      "id": "8ED6EAF3-213B-4BE7-AF31-A29C28AA7F96",
+      "name": "Regression",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {},
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:StrongTracker.xcodeproj",
+        "identifier": "3F6B0E2C7F9FF5F8AEA1C737",
+        "name": "StrongTrackerTests"
+      }
+    }
+  ],
+  "version": 1
+}

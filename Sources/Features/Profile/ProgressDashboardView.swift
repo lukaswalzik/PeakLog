@@ -338,33 +338,40 @@ struct ProgressDashboardView: View {
                     .foregroundColor(.secondary)
                     .padding(.vertical, 18)
             } else {
-                Chart(strengthPoints) { point in
-                    let yVal = showVolumeInsteadOf1RM ? point.volumeKg : point.averageTop1RM
-                    AreaMark(
-                        x: .value("Datum", point.date),
-                        y: .value("Wert", yVal)
-                    )
-                    .foregroundStyle(Color.blue.opacity(0.16))
-                    .interpolationMethod(.catmullRom)
+                InteractiveDateChart(points: strengthPoints, date: { $0.date }, detail: { point in
+                    "\(Formatters.shortDate(point.date)) · \(showVolumeInsteadOf1RM ? "Volumen" : "Ø 1RM") \(Formatters.weight(showVolumeInsteadOf1RM ? point.volumeKg : point.averageTop1RM)) kg"
+                }) { selection in
+                    Chart {
+                        ForEach(strengthPoints) { point in
+                            let yVal = showVolumeInsteadOf1RM ? point.volumeKg : point.averageTop1RM
+                            AreaMark(
+                                x: .value("Datum", point.date),
+                                y: .value("Wert", yVal)
+                            )
+                            .foregroundStyle(Color.blue.opacity(0.16))
+                            .interpolationMethod(.catmullRom)
 
-                    LineMark(
-                        x: .value("Datum", point.date),
-                        y: .value("Wert", yVal)
-                    )
-                    .foregroundStyle(Color.blue)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    .interpolationMethod(.catmullRom)
+                            LineMark(
+                                x: .value("Datum", point.date),
+                                y: .value("Wert", yVal)
+                            )
+                            .foregroundStyle(Color.blue)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            .interpolationMethod(.catmullRom)
 
-                    PointMark(
-                        x: .value("Datum", point.date),
-                        y: .value("Wert", yVal)
-                    )
-                    .foregroundStyle(Color.blue)
+                            PointMark(
+                                x: .value("Datum", point.date),
+                                y: .value("Wert", yVal)
+                            )
+                            .foregroundStyle(Color.blue)
+                        }
+                        ChartSelectionRule(date: selection)
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .leading)
+                    }
+                    .frame(height: 190)
                 }
-                .chartYAxis {
-                    AxisMarks(position: .leading)
-                }
-                .frame(height: 190)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

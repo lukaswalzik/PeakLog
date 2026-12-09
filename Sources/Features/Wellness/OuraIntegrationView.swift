@@ -295,34 +295,41 @@ struct OuraIntegrationView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             } else {
-                Chart(points, id: \.id) { pt in
-                    if selectedMetric == .steps {
-                        BarMark(
-                            x: .value("Tag", pt.date, unit: .day),
-                            y: .value("Wert", pt.val)
-                        )
-                        .foregroundStyle(Color.blue.opacity(0.85))
-                        .cornerRadius(4)
-                    } else {
-                        LineMark(
-                            x: .value("Tag", pt.date),
-                            y: .value("Wert", pt.val)
-                        )
-                        .foregroundStyle(Color.accentColor)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
-                        .interpolationMethod(.catmullRom)
+                InteractiveDateChart(points: points, date: { $0.date }, detail: { pt in
+                    "\(Formatters.shortDate(pt.date)) · \(selectedMetric.rawValue) \(pt.val.formatted(.number.precision(.fractionLength(0...2))))"
+                }) { selection in
+                    Chart {
+                        ForEach(points, id: \.id) { pt in
+                            if selectedMetric == .steps {
+                                BarMark(
+                                    x: .value("Tag", pt.date),
+                                    y: .value("Wert", pt.val)
+                                )
+                                .foregroundStyle(Color.blue.opacity(0.85))
+                                .cornerRadius(4)
+                            } else {
+                                LineMark(
+                                    x: .value("Tag", pt.date),
+                                    y: .value("Wert", pt.val)
+                                )
+                                .foregroundStyle(Color.accentColor)
+                                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                                .interpolationMethod(.catmullRom)
 
-                        PointMark(
-                            x: .value("Tag", pt.date),
-                            y: .value("Wert", pt.val)
-                        )
-                        .foregroundStyle(Color.accentColor)
+                                PointMark(
+                                    x: .value("Tag", pt.date),
+                                    y: .value("Wert", pt.val)
+                                )
+                                .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        ChartSelectionRule(date: selection)
                     }
+                    .chartYAxis {
+                        AxisMarks(position: .leading)
+                    }
+                    .frame(height: 170)
                 }
-                .chartYAxis {
-                    AxisMarks(position: .leading)
-                }
-                .frame(height: 170)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

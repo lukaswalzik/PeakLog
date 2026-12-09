@@ -311,7 +311,9 @@ struct CardioOverviewView: View {
                         }
                     }
                     Button(role: .destructive) {
-                        sessionToDelete = session
+                        afterMenuDismissal {
+                            sessionToDelete = session
+                        }
                     } label: {
                         Label("Löschen", systemImage: "trash")
                     }

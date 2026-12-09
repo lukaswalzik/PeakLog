@@ -210,12 +210,22 @@ extension AppDatabase {
             var setupNote: String? = nil
             var progressionSuggestion: ProgressionSuggestion? = nil
             if includePreviousSets {
-                previousSets = try fetchPreviousSets(
+                let previous = try fetchPreviousSets(
                     forExerciseId: we.exerciseId,
                     excludingWorkoutId: workout.id,
                     preferredGymId: workout.gymId,
                     in: db
                 )
+                // Align work and warmup sets independently. A skipped historical set keeps its slot.
+                var references: [Int: PreviousSetReference] = [:]
+                for warmup in [false, true] {
+                    let currentGroup = sets.filter { ($0.setType == .warmup) == warmup }
+                    let priorGroup = previous.filter { ($0.setType == .warmup) == warmup }
+                    for (current, prior) in zip(currentGroup, priorGroup) where prior.isCompleted {
+                        references[current.setOrder] = PreviousSetReference(weightKg: prior.weightKg, reps: prior.reps)
+                    }
+                }
+                previousSets = references
                 let bests = try fetchHistoricalBests(
                     forExerciseId: we.exerciseId,
                     excludingWorkoutId: workout.id,
@@ -230,7 +240,7 @@ extension AppDatabase {
                 )
                 progressionSuggestion = computeProgressionSuggestion(
                     for: exercise,
-                    previousSets: previousSets
+                    workingSets: previous.filter { $0.isCompleted && $0.setType != .warmup }
                 )
             } else {
                 previousSets = [:]
@@ -309,11 +319,10 @@ extension AppDatabase {
 
     private static func computeProgressionSuggestion(
         for exercise: Exercise,
-        previousSets: [Int: PreviousSetReference]
+        workingSets priorSets: [WorkoutSet]
     ) -> ProgressionSuggestion? {
-        let validSets = previousSets.keys.sorted().compactMap { key -> (weight: Double, reps: Int)? in
-            guard let ref = previousSets[key],
-                  let w = ref.weightKg, let r = ref.reps,
+        let validSets = priorSets.compactMap { set -> (weight: Double, reps: Int)? in
+            guard let w = set.weightKg, let r = set.reps,
                   w > 0, r > 0 else { return nil }
             return (w, r)
         }
@@ -427,7 +436,7 @@ extension AppDatabase {
         excludingWorkoutId: String,
         preferredGymId: String?,
         in db: Database
-    ) throws -> [Int: PreviousSetReference] {
+    ) throws -> [WorkoutSet] {
         var previousWorkoutExerciseId: String?
 
         // Prefer the most recent completed session in the same gym (different machines/pulleys!)
@@ -467,19 +476,13 @@ extension AppDatabase {
         }
 
         guard let prevWeId = previousWorkoutExerciseId else {
-            return [:]
+            return []
         }
 
-        let prevSets = try WorkoutSet
-            .filter(WorkoutSet.Columns.workoutExerciseId == prevWeId && WorkoutSet.Columns.isCompleted == true)
+        return try WorkoutSet
+            .filter(WorkoutSet.Columns.workoutExerciseId == prevWeId)
             .order(WorkoutSet.Columns.setOrder.asc)
             .fetchAll(db)
-
-        var result: [Int: PreviousSetReference] = [:]
-        for (index, set) in prevSets.enumerated() {
-            result[index + 1] = PreviousSetReference(weightKg: set.weightKg, reps: set.reps)
-        }
-        return result
     }
 
     func startEmptyWorkout(name: String = "Freies Training", gymId: String? = nil) throws -> String {
@@ -521,20 +524,20 @@ extension AppDatabase {
                 let baseSets = max(1, item.routineExercise.targetSets)
                 let setCount = isDeload ? max(1, baseSets - 1) : baseSets
 
-                var prevSets: [Int: PreviousSetReference] = [:]
+                var previousWorkSets: [WorkoutSet] = []
                 if isDeload {
-                    prevSets = try Self.fetchPreviousSets(
+                    previousWorkSets = try Self.fetchPreviousSets(
                         forExerciseId: item.exercise.id,
                         excludingWorkoutId: workout.id,
                         preferredGymId: gymId,
                         in: db
-                    )
+                    ).filter { $0.isCompleted && $0.setType != .warmup }
                 }
 
                 for setIndex in 1...setCount {
                     var deloadWeight: Double? = nil
                     var deloadReps: Int? = nil
-                    if isDeload, let prev = prevSets[setIndex] ?? prevSets[1] {
+                    if isDeload, let prev = previousWorkSets.indices.contains(setIndex - 1) ? previousWorkSets[setIndex - 1] : previousWorkSets.first {
                         if let w = prev.weightKg, w > 0 {
                             deloadWeight = max(2.5, ((w * 0.8) / 2.5).rounded() * 2.5)
                         }
@@ -642,6 +645,18 @@ extension AppDatabase {
                 completedAt: nil
             )
             try newSet.insert(db)
+        }
+    }
+
+    func applyPreviousValues(to exerciseId: String) throws {
+        try dbWriter.write { db in
+            guard let workout = try Self.fetchActiveWorkoutDetail(in: db),
+                  let exercise = workout.exercises.first(where: { $0.id == exerciseId }) else { return }
+            for set in exercise.sets where !set.isCompleted && set.setType != .warmup {
+                if let previous = exercise.previousSets[set.setOrder], previous.hasValues {
+                    try previous.applying(to: set).update(db)
+                }
+            }
         }
     }
 
@@ -1018,13 +1033,13 @@ extension AppDatabase {
             totalCompletedSets += sets.count
 
             let workingSets = sets.filter { $0.setType != .warmup }
-            let evaluatedSets = workingSets.isEmpty ? sets : workingSets
+            guard !workingSets.isEmpty else { continue }
 
             var sessionBest1RM: Double = 0
             var sessionBestWeight: Double = 0
             var sessionVolume: Double = 0
 
-            for set in evaluatedSets {
+            for set in workingSets {
                 let w = set.weightKg ?? 0
                 let r = set.reps ?? 0
                 let est1RM = OneRepMaxCalculator.estimatedOneRepMax(weightKg: w, reps: r)

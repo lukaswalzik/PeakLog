@@ -370,25 +370,33 @@ struct NutritionView: View {
 
                 Menu {
                     Button {
-                        activeSheet = .recipeChef
+                        afterMenuDismissal {
+                            activeSheet = .recipeChef
+                        }
                     } label: {
                         Label("KI-Makro-Koch (Rezept-Idee)", systemImage: "flame.fill")
                     }
 
                     Button {
-                        activeSheet = .macroHelper
+                        afterMenuDismissal {
+                            activeSheet = .macroHelper
+                        }
                     } label: {
                         Label("Was fehlt? (Makro-Helfer)", systemImage: "wand.and.stars")
                     }
 
                     Button {
-                        activeSheet = .dayTemplates
+                        afterMenuDismissal {
+                            activeSheet = .dayTemplates
+                        }
                     } label: {
                         Label("Tages-Vorlagen", systemImage: "doc.on.doc")
                     }
 
                     Button {
-                        activeSheet = .adaptiveTDEE
+                        afterMenuDismissal {
+                            activeSheet = .adaptiveTDEE
+                        }
                     } label: {
                         Label("Adaptiver TDEE-Rechner", systemImage: "waveform.path.ecg")
                     }

@@ -306,7 +306,9 @@ struct StartView: View {
 
                         Divider()
                         Button {
-                            activeSheet = .manageGyms
+                            afterMenuDismissal {
+                                activeSheet = .manageGyms
+                            }
                         } label: {
                             Label("Gyms verwalten…", systemImage: "plus.circle")
                         }
@@ -363,10 +365,12 @@ struct StartView: View {
 
                 Menu {
                     Button {
-                        if activeCardioManager.hasActiveSession {
-                            activeCardioManager.isPresentingSheet = true
-                        } else {
-                            activeCardioManager.start()
+                        afterMenuDismissal {
+                            if activeCardioManager.hasActiveSession {
+                                activeCardioManager.isPresentingSheet = true
+                            } else {
+                                activeCardioManager.start()
+                            }
                         }
                     } label: {
                         Label(
@@ -375,7 +379,9 @@ struct StartView: View {
                         )
                     }
                     Button {
-                        activeSheet = .cardioForm
+                        afterMenuDismissal {
+                            activeSheet = .cardioForm
+                        }
                     } label: {
                         Label("Cardio manuell eintragen", systemImage: "plus.circle")
                     }
@@ -529,18 +535,24 @@ private struct RoutineCardRow: View {
 
                 Menu {
                     Button {
-                        onStartDeload()
+                        afterMenuDismissal {
+                            onStartDeload()
+                        }
                     } label: {
                         Label("Als Deload starten (−20 %)", systemImage: "battery.75")
                     }
                     Divider()
                     Button {
-                        onEdit()
+                        afterMenuDismissal {
+                            onEdit()
+                        }
                     } label: {
                         Label("Bearbeiten", systemImage: "pencil")
                     }
                     Button(role: .destructive) {
-                        onDelete()
+                        afterMenuDismissal {
+                            onDelete()
+                        }
                     } label: {
                         Label("Löschen", systemImage: "trash")
                     }

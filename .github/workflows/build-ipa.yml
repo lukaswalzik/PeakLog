@@ -2,8 +2,6 @@ name: Build Unsigned IPA
 
 on:
   push:
-    branches:
-      - main
   workflow_dispatch:
 
 jobs:
@@ -20,7 +18,27 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Run Unit Tests
+        run: |
+          set -euo pipefail
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted((key for key in devices if ".iOS-" in key),
+                            key=lambda key: tuple(map(int, key.split(".iOS-")[1].split("-"))), reverse=True)
+          print(next(d["udid"] for r in runtimes for d in devices[r] if d["name"].startswith("iPhone")))
+          ')
+          xcodebuild test \
+            -project StrongTracker.xcodeproj \
+            -scheme StrongTracker \
+            -testPlan StrongTracker \
+            -destination "platform=iOS Simulator,id=$device_id" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-"
+
       - name: Build unsigned Release app for iphoneos
+        if: github.ref == 'refs/heads/main'
         run: |
           xcodebuild \
             -project StrongTracker.xcodeproj \
@@ -34,6 +52,7 @@ jobs:
             build
 
       - name: Embed entitlements & ad-hoc sign for TrollStore
+        if: github.ref == 'refs/heads/main'
         run: |
           ls -la build/Build/Products/Release-iphoneos/StrongTracker.app/PlugIns/
           codesign --force --sign - \
@@ -48,6 +67,7 @@ jobs:
           codesign -d --entitlements :- build/Build/Products/Release-iphoneos/StrongTracker.app
 
       - name: Package PeakLog.ipa (TrollStore)
+        if: github.ref == 'refs/heads/main'
         run: |
           rm -rf Payload PeakLog.ipa
           mkdir -p Payload
@@ -55,6 +75,7 @@ jobs:
           zip -r PeakLog.ipa Payload
 
       - name: Upload TrollStore IPA artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: PeakLog-ipa

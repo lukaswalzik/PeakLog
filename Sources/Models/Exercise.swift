@@ -152,7 +152,13 @@ struct Exercise: Identifiable, Equatable, Hashable, Codable, FetchableRecord, Pe
         defaultRestSeconds = try c.decode(Int.self, forKey: .defaultRestSeconds)
         isCustom = try c.decode(Bool.self, forKey: .isCustom)
         isArchived = try c.decode(Bool.self, forKey: .isArchived)
-        isPerSide = try c.decodeIfPresent(Bool.self, forKey: .isPerSide) ?? false
+        if let storedFlag = try c.decodeIfPresent(Bool.self, forKey: .isPerSide) {
+            isPerSide = storedFlag
+        } else {
+            isPerSide = isCustom
+                ? Self.isLikelyPerSide(name: name, equipment: equipment)
+                : SeedData.defaultPerSideExerciseIds.contains(id)
+        }
         notes = try c.decodeIfPresent(String.self, forKey: .notes)
         imageFilename = try c.decodeIfPresent(String.self, forKey: .imageFilename)
         createdAt = try c.decode(Date.self, forKey: .createdAt)

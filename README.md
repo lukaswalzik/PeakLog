@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.22.1-34C759?style=for-the-badge" alt="Version 0.22.1" />
+  <img src="https://img.shields.io/badge/Version-0.23.0-34C759?style=for-the-badge" alt="Version 0.23.0" />
   <img src="https://img.shields.io/badge/iOS-16.5%2B-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="iOS 16.5+" />
   <img src="https://img.shields.io/badge/Swift-5%20%7C%20SwiftUI-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 5 SwiftUI" />
   <img src="https://img.shields.io/badge/Database-GRDB%20%2F%20SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite GRDB" />
@@ -30,6 +30,13 @@
 </p>
 
 ---
+
+## Neu in v0.23.0 (Build 29)
+
+- Im Training übernimmt ein Tipp auf „Vorher“ Gewicht und Wiederholungen. Im Übungsmenü lassen sich die offenen Arbeitssätze gemeinsam ausfüllen.
+- Antippen oder horizontales Ziehen zeigt die Einzelwerte für Kraft, Gewicht, Workout-Puls und Oura-Trends.
+- Gewichtseinträge und Cardio-Pläne haben einen direkten Bearbeiten-Button. Menüs öffnen Dialoge unter iOS 16.5 zeitversetzt.
+- Der Testplan StrongTracker prüft SQLite-Migrationen, Trainingsberechnungen, Backups, Strong-CSV und kombinierte Workouts in einer In-Memory-Datenbank. GitHub Actions führt ihn vor dem TrollStore-Build aus.
 
 ## Vorschau
 

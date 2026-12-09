@@ -147,15 +147,28 @@ struct CardioPlansSectionView: View {
 
                 Spacer()
 
+                Button {
+                    activeSheet = .edit(plan)
+                } label: {
+                    Image(systemName: "pencil")
+                        .frame(minWidth: 36, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cardio-Plan bearbeiten")
+
                 Menu {
                     Button {
-                        activeSheet = .edit(plan)
+                        afterMenuDismissal {
+                            activeSheet = .edit(plan)
+                        }
                     } label: {
                         Label("Plan bearbeiten", systemImage: "pencil")
                     }
 
                     Button {
-                        activeSheet = .create
+                        afterMenuDismissal {
+                            activeSheet = .create
+                        }
                     } label: {
                         Label("Neuen Cardio-Plan erstellen", systemImage: "plus.circle")
                     }
@@ -175,7 +188,9 @@ struct CardioPlansSectionView: View {
                     }
 
                     Button(role: .destructive) {
-                        planToDelete = plan
+                        afterMenuDismissal {
+                            planToDelete = plan
+                        }
                     } label: {
                         Label("Plan löschen", systemImage: "trash")
                     }

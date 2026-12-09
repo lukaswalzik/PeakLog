@@ -207,6 +207,15 @@ final class ActiveWorkoutManager: ObservableObject {
         }
     }
 
+    func applyPreviousValues(to exerciseId: String) {
+        do {
+            try database.applyPreviousValues(to: exerciseId)
+            UISelectionFeedbackGenerator().selectionChanged()
+        } catch {
+            errorMessage = "Vorherige Werte konnten nicht übernommen werden: \(error.localizedDescription)"
+        }
+    }
+
     func updateSet(_ set: WorkoutSet) {
         do {
             try database.updateSet(set)

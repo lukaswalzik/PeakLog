@@ -160,34 +160,41 @@ struct BodyweightView: View {
                     .foregroundColor(.secondary)
                     .padding(.vertical, 20)
             } else {
-                Chart(chartEntries) { entry in
-                    AreaMark(
-                        x: .value("Datum", entry.recordedAt),
-                        yStart: .value("Min", yDomain.lowerBound),
-                        yEnd: .value("kg", entry.weightKg)
-                    )
-                    .foregroundStyle(Color.accentColor.opacity(0.15))
-                    .interpolationMethod(.catmullRom)
+                InteractiveDateChart(points: chartEntries, date: { $0.recordedAt }, detail: { entry in
+                    "\(Formatters.shortDate(entry.recordedAt)) · \(entry.weightKg.formatted()) kg"
+                }) { selection in
+                    Chart {
+                        ForEach(chartEntries) { entry in
+                            AreaMark(
+                                x: .value("Datum", entry.recordedAt),
+                                yStart: .value("Min", yDomain.lowerBound),
+                                yEnd: .value("kg", entry.weightKg)
+                            )
+                            .foregroundStyle(Color.accentColor.opacity(0.15))
+                            .interpolationMethod(.catmullRom)
 
-                    LineMark(
-                        x: .value("Datum", entry.recordedAt),
-                        y: .value("kg", entry.weightKg)
-                    )
-                    .foregroundStyle(Color.accentColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    .interpolationMethod(.catmullRom)
+                            LineMark(
+                                x: .value("Datum", entry.recordedAt),
+                                y: .value("kg", entry.weightKg)
+                            )
+                            .foregroundStyle(Color.accentColor)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            .interpolationMethod(.catmullRom)
 
-                    PointMark(
-                        x: .value("Datum", entry.recordedAt),
-                        y: .value("kg", entry.weightKg)
-                    )
-                    .foregroundStyle(Color.accentColor)
+                            PointMark(
+                                x: .value("Datum", entry.recordedAt),
+                                y: .value("kg", entry.weightKg)
+                            )
+                            .foregroundStyle(Color.accentColor)
+                        }
+                        ChartSelectionRule(date: selection)
+                    }
+                    .chartYScale(domain: yDomain)
+                    .chartYAxis {
+                        AxisMarks(position: .leading)
+                    }
+                    .frame(height: 190)
                 }
-                .chartYScale(domain: yDomain)
-                .chartYAxis {
-                    AxisMarks(position: .leading)
-                }
-                .frame(height: 190)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,9 +305,20 @@ struct BodyweightView: View {
 
                             Spacer()
 
+                            Button {
+                                activeSheet = .edit(item)
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .frame(minWidth: 36, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Gewichtseintrag bearbeiten")
+
                             Menu {
                                 Button {
-                                    activeSheet = .edit(item)
+                                    afterMenuDismissal {
+                                        activeSheet = .edit(item)
+                                    }
                                 } label: {
                                     Label("Bearbeiten", systemImage: "pencil")
                                 }

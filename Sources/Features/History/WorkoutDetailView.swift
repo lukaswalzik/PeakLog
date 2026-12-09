@@ -199,14 +199,18 @@ struct WorkoutDetailView: View {
                 Menu {
                     if !currentDetail.exercises.isEmpty {
                         Button {
-                            routineNameDraft = currentDetail.workout.name
-                            isShowingSaveRoutineAlert = true
+                            afterMenuDismissal {
+                                routineNameDraft = currentDetail.workout.name
+                                isShowingSaveRoutineAlert = true
+                            }
                         } label: {
                             Label("Als Routine speichern", systemImage: "bookmark.fill")
                         }
                     }
                     Button(role: .destructive) {
-                        isShowingDeleteAlert = true
+                        afterMenuDismissal {
+                            isShowingDeleteAlert = true
+                        }
                     } label: {
                         Label("Workout löschen", systemImage: "trash")
                     }
@@ -388,11 +392,13 @@ struct WorkoutDetailView: View {
 
                 Menu {
                     Button {
-                        if activeCardioManager.hasActiveSession {
-                            activeCardioManager.linkedWorkoutId = currentDetail.id
-                            activeCardioManager.isPresentingSheet = true
-                        } else {
-                            activeCardioManager.start(linkedWorkoutId: currentDetail.id)
+                        afterMenuDismissal {
+                            if activeCardioManager.hasActiveSession {
+                                activeCardioManager.linkedWorkoutId = currentDetail.id
+                                activeCardioManager.isPresentingSheet = true
+                            } else {
+                                activeCardioManager.start(linkedWorkoutId: currentDetail.id)
+                            }
                         }
                     } label: {
                         Label("Live Cardio-Timer starten", systemImage: "stopwatch.fill")
@@ -499,7 +505,9 @@ struct WorkoutDetailView: View {
                         Label("Vom Training trennen", systemImage: "link.badge.minus")
                     }
                     Button(role: .destructive) {
-                        cardioToDelete = session
+                        afterMenuDismissal {
+                            cardioToDelete = session
+                        }
                     } label: {
                         Label("Löschen", systemImage: "trash")
                     }
@@ -579,48 +587,53 @@ struct WorkoutDetailView: View {
                 MetricTile(title: "Min. Puls", value: resolvedMinHR.map { "\($0) bpm" } ?? "–")
             }
 
-            if chartPoints.count >= 2 {
-                Chart {
-                    ForEach(chartPoints) { point in
-                        AreaMark(
-                            x: .value("Zeit", point.timestamp),
-                            yStart: .value("Min", chartYDomain.lowerBound),
-                            yEnd: .value("BPM", point.bpm)
-                        )
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [Color.red.opacity(0.28), Color.red.opacity(0.02)],
-                                startPoint: .top,
-                                endPoint: .bottom
+            if !heartRateSamples.isEmpty {
+                InteractiveDateChart(points: heartRateSamples, date: { $0.recordedAt }, detail: { sample in
+                    "\(sample.recordedAt.formatted(date: .omitted, time: .standard)) · \(sample.bpm) bpm · \(HeartRateZone.zone(for: sample.bpm, maxHR: cardioStore.maxHeartRate)?.shortName ?? "Unter Zone 1")"
+                }) { selection in
+                    Chart {
+                        ForEach(chartPoints) { point in
+                            AreaMark(
+                                x: .value("Zeit", point.timestamp),
+                                yStart: .value("Min", chartYDomain.lowerBound),
+                                yEnd: .value("BPM", point.bpm)
                             )
-                        )
+                            .interpolationMethod(.catmullRom)
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [Color.red.opacity(0.28), Color.red.opacity(0.02)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
 
-                        LineMark(
-                            x: .value("Zeit", point.timestamp),
-                            y: .value("BPM", point.bpm)
-                        )
-                        .interpolationMethod(.catmullRom)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .foregroundStyle(Color.red)
-                    }
+                            LineMark(
+                                x: .value("Zeit", point.timestamp),
+                                y: .value("BPM", point.bpm)
+                            )
+                            .interpolationMethod(.catmullRom)
+                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .foregroundStyle(Color.red)
+                        }
 
-                    if let avg = resolvedAvgHR {
-                        RuleMark(y: .value("Durchschnitt", avg))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                            .foregroundStyle(Color.secondary.opacity(0.6))
+                        if let avg = resolvedAvgHR {
+                            RuleMark(y: .value("Durchschnitt", avg))
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                                .foregroundStyle(Color.secondary.opacity(0.6))
+                        }
+                        ChartSelectionRule(date: selection)
                     }
-                }
-                .chartYScale(domain: chartYDomain)
-                .chartYAxis {
-                    AxisMarks(position: .leading)
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisValueLabel(format: .dateTime.hour().minute())
+                    .chartYScale(domain: chartYDomain)
+                    .chartYAxis {
+                        AxisMarks(position: .leading)
                     }
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                            AxisValueLabel(format: .dateTime.hour().minute())
+                        }
+                    }
+                    .frame(height: 165)
                 }
-                .frame(height: 165)
             }
 
             let zones = zoneCounts

@@ -16,6 +16,58 @@ struct RootTabView: View {
     @EnvironmentObject private var themeManager: ThemeManager
     @State private var selectedTab: Tab = .start
 
+    private enum RootSheet: Identifiable {
+        case workout
+        case cardio
+        case recap(CompletedWorkoutRecap)
+
+        var id: String {
+            switch self {
+            case .workout: return "workout"
+            case .cardio: return "cardio"
+            case .recap(let recap): return "recap-\(recap.id)"
+            }
+        }
+    }
+
+    @State private var sheet: RootSheet?
+    @State private var presenting: RootSheet?
+
+    // Wait for onDismiss before presenting any queued request (e.g. workout → recap → cardio).
+    private func reconcileSheets() {
+        if let current = presenting {
+            switch current {
+            case .workout where !activeWorkoutManager.isPresentingSheet,
+                 .cardio where !activeCardioManager.isPresentingSheet:
+                sheet = nil
+            default: break
+            }
+            return
+        }
+        if let recap = activeWorkoutManager.lastCompletedRecap {
+            sheet = .recap(recap)
+        } else if activeWorkoutManager.isPresentingSheet {
+            sheet = .workout
+        } else if activeCardioManager.isPresentingSheet {
+            sheet = .cardio
+        }
+        presenting = sheet
+    }
+
+    private func sheetDismissed() {
+        switch presenting {
+        case .workout: activeWorkoutManager.isPresentingSheet = false
+        case .cardio: activeCardioManager.isPresentingSheet = false
+        case .recap(let recap):
+            if activeWorkoutManager.lastCompletedRecap?.id == recap.id {
+                activeWorkoutManager.lastCompletedRecap = nil
+            }
+        case nil: break
+        }
+        presenting = nil
+        reconcileSheets()
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
@@ -80,27 +132,21 @@ struct RootTabView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 58)
         }
-        .sheet(isPresented: $activeWorkoutManager.isPresentingSheet) {
-            ActiveWorkoutView()
-                .tint(themeManager.preset.accentColor)
-                .preferredColorScheme(themeManager.appearance.colorScheme)
+        .sheet(item: $sheet, onDismiss: sheetDismissed) { item in
+            Group {
+                switch item {
+                case .workout: ActiveWorkoutView()
+                case .cardio: LiveCardioTimerView()
+                case .recap(let recap): WorkoutRecapSheetView(recap: recap)
+                }
+            }
+            .tint(themeManager.preset.accentColor)
+            .preferredColorScheme(themeManager.appearance.colorScheme)
         }
-        .background(
-            Color.clear
-                .sheet(isPresented: $activeCardioManager.isPresentingSheet) {
-                    LiveCardioTimerView()
-                        .tint(themeManager.preset.accentColor)
-                        .preferredColorScheme(themeManager.appearance.colorScheme)
-                }
-        )
-        .background(
-            Color.clear
-                .sheet(item: $activeWorkoutManager.lastCompletedRecap) { recap in
-                    WorkoutRecapSheetView(recap: recap)
-                        .tint(themeManager.preset.accentColor)
-                        .preferredColorScheme(themeManager.appearance.colorScheme)
-                }
-        )
+        .onAppear { reconcileSheets() }
+        .onChange(of: activeWorkoutManager.isPresentingSheet) { _ in reconcileSheets() }
+        .onChange(of: activeCardioManager.isPresentingSheet) { _ in reconcileSheets() }
+        .onChange(of: activeWorkoutManager.lastCompletedRecap?.id) { _ in reconcileSheets() }
         .onChange(of: activeWorkoutManager.hasActiveWorkout) { isActive in
             if !isActive {
                 restTimerManager.skip()

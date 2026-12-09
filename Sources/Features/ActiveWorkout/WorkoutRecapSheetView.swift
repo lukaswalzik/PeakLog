@@ -163,10 +163,9 @@ struct WorkoutRecapSheetView: View {
                     Menu {
                         ForEach(postWorkoutSessions) { planned in
                             Button {
-                                let workoutId = recap.id
-                                dismiss()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                    activeCardioManager.start(plannedSession: planned, linkedWorkoutId: workoutId)
+                                afterMenuDismissal {
+                                    dismiss()
+                                    activeCardioManager.start(plannedSession: planned, linkedWorkoutId: recap.id)
                                 }
                             } label: {
                                 Label(

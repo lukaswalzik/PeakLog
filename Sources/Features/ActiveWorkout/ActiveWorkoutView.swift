@@ -475,6 +475,16 @@ struct ActiveWorkoutView: View {
 
                 Menu {
                     Button {
+                        dismissKeyboard()
+                        activeWorkoutManager.applyPreviousValues(to: exerciseDetail.id)
+                    } label: {
+                        Label("Vorherige Werte übernehmen", systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(!exerciseDetail.sets.contains { set in
+                        !set.isCompleted && set.setType != .warmup && exerciseDetail.previousSets[set.setOrder]?.hasValues == true
+                    })
+
+                    Button {
                         activeWorkoutManager.toggleExercisePerSide(exerciseDetail.exercise)
                     } label: {
                         Label(
@@ -484,14 +494,18 @@ struct ActiveWorkoutView: View {
                     }
 
                     Button {
-                        openPlateCalculator(for: exerciseDetail, set: nil)
+                        afterMenuDismissal {
+                            openPlateCalculator(for: exerciseDetail, set: nil)
+                        }
                     } label: {
                         Label("Scheibenrechner", systemImage: "scalemass")
                     }
 
                     Button {
-                        setupNoteDraft = exerciseDetail.setupNote ?? ""
-                        setupNoteTarget = exerciseDetail
+                        afterMenuDismissal {
+                            setupNoteDraft = exerciseDetail.setupNote ?? ""
+                            setupNoteTarget = exerciseDetail
+                        }
                     } label: {
                         Label("Setup-Notiz (\(gymName ?? "Gym"))", systemImage: "pin")
                     }
@@ -503,7 +517,9 @@ struct ActiveWorkoutView: View {
                     }
 
                     Button {
-                        activeSheet = .replaceExercise(exerciseDetail)
+                        afterMenuDismissal {
+                            activeSheet = .replaceExercise(exerciseDetail)
+                        }
                     } label: {
                         Label("Übung ersetzen (besetzt)", systemImage: "arrow.triangle.2.circlepath")
                     }

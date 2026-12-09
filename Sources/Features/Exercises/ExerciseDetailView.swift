@@ -289,32 +289,39 @@ struct ExerciseDetailView: View {
                     .foregroundColor(.secondary)
                     .padding(.vertical, 20)
             } else {
-                Chart(chartPoints) { point in
-                    AreaMark(
-                        x: .value("Datum", point.date),
-                        y: .value("1RM (kg)", point.bestEstimated1RM)
-                    )
-                    .foregroundStyle(currentExercise.muscleGroup.accentColor.opacity(0.18))
-                    .interpolationMethod(.catmullRom)
+                InteractiveDateChart(points: chartPoints, date: { $0.date }, detail: { point in
+                    "\(Formatters.shortDate(point.date)) · 1RM \(Formatters.weight(point.bestEstimated1RM)) kg · Bestgewicht \(Formatters.weight(point.bestWeightKg)) kg · Volumen \(Formatters.weight(point.totalVolumeKg)) kg"
+                }) { selection in
+                    Chart {
+                        ForEach(chartPoints) { point in
+                            AreaMark(
+                                x: .value("Datum", point.date),
+                                y: .value("1RM (kg)", point.bestEstimated1RM)
+                            )
+                            .foregroundStyle(currentExercise.muscleGroup.accentColor.opacity(0.18))
+                            .interpolationMethod(.catmullRom)
 
-                    LineMark(
-                        x: .value("Datum", point.date),
-                        y: .value("1RM (kg)", point.bestEstimated1RM)
-                    )
-                    .foregroundStyle(currentExercise.muscleGroup.accentColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    .interpolationMethod(.catmullRom)
+                            LineMark(
+                                x: .value("Datum", point.date),
+                                y: .value("1RM (kg)", point.bestEstimated1RM)
+                            )
+                            .foregroundStyle(currentExercise.muscleGroup.accentColor)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                            .interpolationMethod(.catmullRom)
 
-                    PointMark(
-                        x: .value("Datum", point.date),
-                        y: .value("1RM (kg)", point.bestEstimated1RM)
-                    )
-                    .foregroundStyle(currentExercise.muscleGroup.accentColor)
+                            PointMark(
+                                x: .value("Datum", point.date),
+                                y: .value("1RM (kg)", point.bestEstimated1RM)
+                            )
+                            .foregroundStyle(currentExercise.muscleGroup.accentColor)
+                        }
+                        ChartSelectionRule(date: selection)
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .leading)
+                    }
+                    .frame(height: 200)
                 }
-                .chartYAxis {
-                    AxisMarks(position: .leading)
-                }
-                .frame(height: 200)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

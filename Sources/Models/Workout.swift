@@ -260,6 +260,17 @@ struct PreviousSetReference: Equatable, Hashable {
     var reps: Int?
 }
 
+extension PreviousSetReference {
+    var hasValues: Bool { weightKg != nil || reps != nil }
+
+    func applying(to set: WorkoutSet) -> WorkoutSet {
+        var updated = set
+        if let weightKg = weightKg { updated.weightKg = weightKg }
+        if let reps = reps { updated.reps = reps }
+        return updated
+    }
+}
+
 struct WorkoutExerciseDetail: Identifiable, Equatable, Hashable {
     var workoutExercise: WorkoutExercise
     var exercise: Exercise
@@ -307,10 +318,8 @@ struct WorkoutDetail: Identifiable, Equatable, Hashable {
     var totalVolumeKg: Double {
         exercises.reduce(0.0) { sum, ex in
             let mult = ex.exercise.volumeMultiplier
-            return sum + ex.sets.filter { $0.isCompleted }.reduce(0.0) { setSum, set in
-                let w = set.weightKg ?? 0
-                let r = Double(set.reps ?? 0)
-                return setSum + (w * r * mult)
+            return sum + ex.sets.filter { $0.isCompleted && $0.setType != .warmup }.reduce(0.0) { setSum, set in
+                setSum + OneRepMaxCalculator.setVolume(weightKg: set.weightKg, reps: set.reps, multiplier: mult)
             }
         }
     }

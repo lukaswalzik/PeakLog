@@ -86,8 +86,10 @@ struct WorkoutSetRowView: View {
                 if let openPlates = onOpenPlateCalculator {
                     Divider()
                     Button {
-                        focusedField = nil
-                        openPlates()
+                        afterMenuDismissal {
+                            focusedField = nil
+                            openPlates()
+                        }
                     } label: {
                         Label("Scheibenrechner", systemImage: "scalemass")
                     }
@@ -122,15 +124,27 @@ struct WorkoutSetRowView: View {
                 .clipShape(Capsule())
                 .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                Text(Formatters.previousSet(previous))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                Button {
+                    guard let previous = previous else { return }
+                    focusedField = nil
+                    onUpdate(previous.applying(to: set))
+                    UISelectionFeedbackGenerator().selectionChanged()
+                } label: {
+                    Text(Formatters.previousSet(previous))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(set.isCompleted || previous?.hasValues != true)
+                .accessibilityLabel("Vorherige Werte übernehmen: \(Formatters.previousSet(previous))")
             }
 
-            TextField(weightPlaceholder, text: $weightText)
+            TextField(weightPlaceholder, text: weightBinding)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.center)
                 .font(.subheadline)
@@ -141,16 +155,9 @@ struct WorkoutSetRowView: View {
                 .background(Color(uiColor: .tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .frame(width: 64)
-                .onChange(of: weightText) { newValue in
-                    let parsed = Formatters.parseWeight(newValue)
-                    if parsed != set.weightKg {
-                        var updated = set
-                        updated.weightKg = parsed
-                        onUpdate(updated)
-                    }
-                }
 
-            TextField(repsPlaceholder, text: $repsText)
+
+            TextField(repsPlaceholder, text: repsBinding)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.subheadline)
@@ -161,15 +168,7 @@ struct WorkoutSetRowView: View {
                 .background(Color(uiColor: .tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .frame(width: 48)
-                .onChange(of: repsText) { newValue in
-                    let digitsOnly = newValue.filter { $0.isNumber }
-                    let parsed = Int(digitsOnly)
-                    if parsed != set.reps {
-                        var updated = set
-                        updated.reps = parsed
-                        onUpdate(updated)
-                    }
-                }
+
 
             Menu {
                 Button("RIR 0 (Muskelversagen)") { updateRIR(0) }
@@ -215,19 +214,41 @@ struct WorkoutSetRowView: View {
             }
         }
         .onChange(of: set.weightKg) { newWeight in
-            guard focusedField != .weight else { return }
+            guard Formatters.parseWeight(weightText) != newWeight else { return }
             let formatted = newWeight.map { Formatters.weight($0) } ?? ""
             if formatted != weightText {
                 weightText = formatted
             }
         }
         .onChange(of: set.reps) { newReps in
-            guard focusedField != .reps else { return }
+            guard Int(repsText) != newReps else { return }
             let formatted = newReps.map { "\($0)" } ?? ""
             if formatted != repsText {
                 repsText = formatted
             }
         }
+    }
+
+    private var weightBinding: Binding<String> {
+        Binding(get: { weightText }, set: { value in
+            weightText = value
+            let parsed = Formatters.parseWeight(value)
+            guard parsed != set.weightKg else { return }
+            var updated = set
+            updated.weightKg = parsed
+            onUpdate(updated)
+        })
+    }
+
+    private var repsBinding: Binding<String> {
+        Binding(get: { repsText }, set: { value in
+            repsText = value
+            let parsed = Int(value.filter { $0.isNumber })
+            guard parsed != set.reps else { return }
+            var updated = set
+            updated.reps = parsed
+            onUpdate(updated)
+        })
     }
 
     private func updateRIR(_ value: Int?) {
