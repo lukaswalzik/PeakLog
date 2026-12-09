@@ -528,7 +528,7 @@ enum StrongCSVImportService {
             if ch == "\"" {
                 inQuotes.toggle()
             } else if !inQuotes {
-                if ch == "\n" || ch == "\r" {
+                if ch.isNewline {
                     break
                 } else if ch == "," {
                     commaCount += 1
@@ -568,15 +568,7 @@ enum StrongCSVImportService {
                 } else if c == delimiter {
                     currentRow.append(currentField)
                     currentField = ""
-                } else if c == "\r" {
-                    if i + 1 < chars.count && chars[i + 1] == "\n" {
-                        i += 1
-                    }
-                    currentRow.append(currentField)
-                    rows.append(currentRow)
-                    currentRow = []
-                    currentField = ""
-                } else if c == "\n" {
+                } else if c.isNewline {
                     currentRow.append(currentField)
                     rows.append(currentRow)
                     currentRow = []

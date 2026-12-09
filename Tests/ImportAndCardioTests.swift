@@ -61,7 +61,7 @@ final class ImportAndCardioTests: XCTestCase {
 
     func testStrongCSVEnglishPoundsAndGermanKilograms() throws {
         let cases = [
-            ("Date,Workout Name,Exercise Name,Weight (lbs),Reps,RPE\n2024-01-02 12:00,\"Pull, A\",Row,100,10,8", 45.36, "Pull, A"),
+            ("Date,Workout Name,Exercise Name,Weight (lbs),Reps,RPE\r\n2024-01-02 12:00,\"Pull, A\",Row,100,10,8", 45.36, "Pull, A"),
             ("Datum;Workout-Name;Übungsname;Gewicht (kg);Wiederholungen;RPE\n02.01.2024 12:00;Zug;Rudern;42,5;10;8", 42.5, "Zug")
         ]
         for (csv, kg, name) in cases {

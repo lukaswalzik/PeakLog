@@ -16,12 +16,14 @@ struct StartView: View {
         case editRoutine(RoutineWithExercises)
         case cardioForm
         case manageGyms
+        case cardioPlan(CardioPlan?)
 
         var id: String {
             switch self {
             case .createRoutine: return "create-routine"
             case .editRoutine(let item): return "edit-routine-\(item.id)"
             case .cardioForm: return "cardio-form"
+            case .cardioPlan(let plan): return "cardio-plan-\(plan?.id ?? "new")"
             case .manageGyms: return "manage-gyms"
             }
         }
@@ -134,6 +136,7 @@ struct StartView: View {
                                 activeCardioManager.start(plannedSession: planned)
                             }
                         },
+                        onEditPlan: { activeSheet = .cardioPlan($0) },
                         compactForStartTab: true,
                         startCollapsed: themeManager.compactStartScreen
                     )
@@ -182,6 +185,10 @@ struct StartView: View {
                     }
                     .tint(themeManager.preset.accentColor)
                     .preferredColorScheme(themeManager.appearance.colorScheme)
+                case .cardioPlan(let plan):
+                    CardioPlanEditorView(existingPlan: plan, onSave: cardioStore.savePlan)
+                        .tint(themeManager.preset.accentColor)
+                        .preferredColorScheme(themeManager.appearance.colorScheme)
                 case .manageGyms:
                     NavigationStack {
                         GymsManagementView()

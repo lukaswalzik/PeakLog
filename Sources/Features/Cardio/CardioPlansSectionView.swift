@@ -2,25 +2,12 @@ import SwiftUI
 
 struct CardioPlansSectionView: View {
     @EnvironmentObject private var cardioStore: CardioStore
-    @EnvironmentObject private var themeManager: ThemeManager
 
     let onStartSession: (CardioPlanSession) -> Void
+    let onEditPlan: (CardioPlan?) -> Void
     var compactForStartTab: Bool = false
     var startCollapsed: Bool = false
 
-    private enum ActivePlanSheet: Identifiable {
-        case create
-        case edit(CardioPlan)
-
-        var id: String {
-            switch self {
-            case .create: return "create-plan"
-            case .edit(let plan): return "edit-plan-\(plan.id)"
-            }
-        }
-    }
-
-    @State private var activeSheet: ActivePlanSheet? = nil
     @State private var planToDelete: CardioPlan? = nil
     @State private var showProgressionGuide: Bool = false
     @State private var expandedSessionId: String? = nil
@@ -53,22 +40,6 @@ struct CardioPlansSectionView: View {
         }
         .onChange(of: startCollapsed) { collapsed in
             sessionsExpanded = !collapsed
-        }
-        .sheet(item: $activeSheet) { sheet in
-            switch sheet {
-            case .create:
-                CardioPlanEditorView { newPlan in
-                    cardioStore.savePlan(newPlan)
-                }
-                .tint(themeManager.preset.accentColor)
-                .preferredColorScheme(themeManager.appearance.colorScheme)
-            case .edit(let plan):
-                CardioPlanEditorView(existingPlan: plan) { updated in
-                    cardioStore.savePlan(updated)
-                }
-                .tint(themeManager.preset.accentColor)
-                .preferredColorScheme(themeManager.appearance.colorScheme)
-            }
         }
         .alert(
             "Cardio-Plan löschen?",
@@ -148,7 +119,7 @@ struct CardioPlansSectionView: View {
                 Spacer()
 
                 Button {
-                    activeSheet = .edit(plan)
+                    onEditPlan(plan)
                 } label: {
                     Image(systemName: "pencil")
                         .frame(minWidth: 36, minHeight: 44)
@@ -159,7 +130,7 @@ struct CardioPlansSectionView: View {
                 Menu {
                     Button {
                         afterMenuDismissal {
-                            activeSheet = .edit(plan)
+                            onEditPlan(plan)
                         }
                     } label: {
                         Label("Plan bearbeiten", systemImage: "pencil")
@@ -167,7 +138,7 @@ struct CardioPlansSectionView: View {
 
                     Button {
                         afterMenuDismissal {
-                            activeSheet = .create
+                            onEditPlan(nil)
                         }
                     } label: {
                         Label("Neuen Cardio-Plan erstellen", systemImage: "plus.circle")
@@ -442,7 +413,7 @@ struct CardioPlansSectionView: View {
                 .controlSize(.small)
 
                 Button("Neuer Plan") {
-                    activeSheet = .create
+                    onEditPlan(nil)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
