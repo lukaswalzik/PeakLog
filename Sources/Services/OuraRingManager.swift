@@ -550,7 +550,7 @@ final class OuraRingManager: ObservableObject {
 
     // MARK: - Backup Import & Export (JSON + .obcbin)
 
-    func importBackup(from url: URL) throws -> BackupImportSummary {
+    func importBackup(from url: URL) throws -> OuraRingCore.BackupImportSummary {
         let summary = try LocalBackupManager.importBackup(
             from: url,
             healthStore: healthStore,
