@@ -5,6 +5,7 @@ struct AICoachView: View {
     @EnvironmentObject private var cardioStore: CardioStore
     @EnvironmentObject private var bodyweightStore: BodyweightStore
     @EnvironmentObject private var nutritionStore: NutritionStore
+    @EnvironmentObject private var ouraRingManager: OuraRingManager
     @ObservedObject private var mistral = MistralAIService.shared
 
     @State private var customQuestion: String = ""
@@ -210,19 +211,7 @@ struct AICoachView: View {
         let avgKcal = nutritionStore.averageWeeklyCalories
         let avgProt = nutritionStore.averageWeeklyProtein
 
-        var ouraLine = ""
-        if let latestOura = OuraService.shared.snapshot?.latestDay {
-            let parts = [
-                latestOura.readinessScore.map { "Readiness \($0)/100" },
-                latestOura.sleepHours.map { String(format: "Schlaf %.1fh", $0) },
-                latestOura.averageHRV.map { "HRV \($0)ms" },
-                latestOura.lowestHeartRate.map { "Ruhepuls \($0)bpm" },
-                latestOura.steps.map { "\($0) Schritte" }
-            ].compactMap { $0 }
-            if !parts.isEmpty {
-                ouraLine = "\n- Oura Ring (\(latestOura.day)): " + parts.joined(separator: ", ")
-            }
-        }
+        let ouraLine = ouraRingManager.aiCoachSummaryLine() ?? ""
 
         return """
         - Profil: \(goals.sex.displayName), \(goals.ageYears) J., \(goals.heightCm) cm, Ziel: \(goals.goalType.displayName)

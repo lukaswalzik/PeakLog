@@ -176,6 +176,26 @@ final class WellnessStore: ObservableObject {
         }
     }
 
+    func upsertOuraReadiness(
+        dayKey: String,
+        recordedAt: Date,
+        readinessScore: Int,
+        sleepHours: Double?,
+        ouraNote: String
+    ) {
+        do {
+            try database.upsertOuraReadinessLog(
+                dayKey: dayKey,
+                recordedAt: recordedAt,
+                readinessScore: readinessScore,
+                sleepHours: sleepHours,
+                ouraNote: ouraNote
+            )
+        } catch {
+            errorMessage = "Oura-Readiness konnte nicht synchronisiert werden: \(error.localizedDescription)"
+        }
+    }
+
     func deleteReadiness(id: String) {
         do {
             try database.deleteReadinessLog(id: id)

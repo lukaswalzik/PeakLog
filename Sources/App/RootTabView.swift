@@ -375,6 +375,7 @@ struct RootTabView_Previews: PreviewProvider {
             .environmentObject(WellnessStore(database: db))
             .environmentObject(HeartRateReceiver(autoStart: false))
             .environmentObject(HealthKitService(autoStart: false))
+            .environmentObject(OuraRingManager(enableBLE: false))
             .environmentObject(WorkoutLiveActivityManager())
             .environmentObject(ThemeManager())
     }

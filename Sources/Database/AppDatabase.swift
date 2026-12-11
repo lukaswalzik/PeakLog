@@ -1644,6 +1644,41 @@ extension AppDatabase {
         }
     }
 
+    /// Upserts an Oura-derived readiness entry while preserving any manually logged soreness and custom notes.
+    func upsertOuraReadinessLog(
+        dayKey: String,
+        recordedAt: Date,
+        readinessScore: Int,
+        sleepHours: Double?,
+        ouraNote: String
+    ) throws {
+        try dbWriter.write { db in
+            if var existing = try ReadinessLog
+                .filter(ReadinessLog.Columns.dayKey == dayKey)
+                .fetchOne(db) {
+                existing.readinessScore = readinessScore
+                if let sleepHours, sleepHours > 0 {
+                    existing.sleepHours = sleepHours
+                }
+                let currentNotes = existing.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if currentNotes.isEmpty || currentNotes.hasPrefix("Oura:") || currentNotes == "Oura Sync" {
+                    existing.notes = ouraNote
+                }
+                try existing.update(db)
+            } else {
+                let log = ReadinessLog(
+                    dayKey: dayKey,
+                    recordedAt: recordedAt,
+                    readinessScore: readinessScore,
+                    sleepHours: sleepHours ?? 7.5,
+                    soreness: 2,
+                    notes: ouraNote
+                )
+                try log.insert(db)
+            }
+        }
+    }
+
     func deleteReadinessLog(id: String) throws {
         try dbWriter.write { db in
             _ = try ReadinessLog.deleteOne(db, key: id)

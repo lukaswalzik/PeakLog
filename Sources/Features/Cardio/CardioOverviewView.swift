@@ -4,6 +4,7 @@ import SwiftUI
 struct CardioOverviewView: View {
     @EnvironmentObject private var cardioStore: CardioStore
     @EnvironmentObject private var historyStore: HistoryStore
+    @EnvironmentObject private var ouraRingManager: OuraRingManager
     @EnvironmentObject private var themeManager: ThemeManager
 
     enum RangeFilter: String, CaseIterable, Identifiable {
@@ -36,6 +37,7 @@ struct CardioOverviewView: View {
 
     @State private var selectedRange: RangeFilter = .days30
     @State private var showCombinedSessions: Bool = false
+    @State private var showAutoDetectedWalks: Bool = true
     @State private var activeFormSheet: ActiveFormSheet? = nil
     @State private var sessionToDelete: CardioSession? = nil
 
@@ -48,11 +50,16 @@ struct CardioOverviewView: View {
     }
 
     private var displayedSessions: [CardioSession] {
-        showCombinedSessions ? cardioStore.sessions : cardioStore.standaloneSessions
+        let base = showCombinedSessions ? cardioStore.sessions : cardioStore.standaloneSessions
+        return showAutoDetectedWalks ? base : base.filter { !$0.isAutoDetectedWalk }
     }
 
     private var linkedCount: Int {
         cardioStore.linkedSessions.count
+    }
+
+    private var autoDetectedWalkCount: Int {
+        cardioStore.autoDetectedWalkSessions.count
     }
 
     private func linkedWorkoutName(for workoutId: String?) -> String? {
@@ -64,6 +71,11 @@ struct CardioOverviewView: View {
         ScrollView {
             VStack(spacing: 16) {
                 addCompletedCardioBar
+
+                if !ouraRingManager.pendingWalkProposals.isEmpty {
+                    pendingOuraWalksBanner
+                }
+
                 zonesChartCard
                 sessionsSection
             }
@@ -104,6 +116,34 @@ struct CardioOverviewView: View {
         } message: { session in
             Text("Die Einheit „\(session.activityType.displayName)“ wird dauerhaft gelöscht.")
         }
+    }
+
+    private var pendingOuraWalksBanner: some View {
+        let count = ouraRingManager.pendingWalkProposals.count
+        return NavigationLink {
+            OuraRecoveryHubView()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "figure.walk.motion")
+                    .font(.subheadline)
+                    .foregroundColor(.green)
+                Text(count == 1
+                     ? "1 erkannter Oura-Spaziergang zum Prüfen"
+                     : "\(count) erkannte Oura-Spaziergänge zum Prüfen")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color.green.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var addCompletedCardioBar: some View {
@@ -205,6 +245,28 @@ struct CardioOverviewView: View {
                     .font(.headline)
 
                 Spacer()
+
+                if autoDetectedWalkCount > 0 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAutoDetectedWalks.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "figure.walk")
+                                .font(.caption2)
+                            Text(showAutoDetectedWalks ? "Spaziergänge an" : "+\(autoDetectedWalkCount) Oura")
+                                .font(.caption2)
+                                .fontWeight(.semibold)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(showAutoDetectedWalks ? Color.green.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground))
+                        .foregroundColor(showAutoDetectedWalks ? .green : .secondary)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 if linkedCount > 0 {
                     Button {
@@ -321,6 +383,41 @@ struct CardioOverviewView: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.title3)
                         .foregroundColor(.secondary)
+                }
+            }
+
+            let sameDayReadiness = ouraRingManager.readinessContext(for: session.startedAt)?.readinessScore
+            if session.isAutoDetectedWalk || sameDayReadiness != nil {
+                HStack(spacing: 6) {
+                    if session.isAutoDetectedWalk {
+                        HStack(spacing: 4) {
+                            Image(systemName: "circle.circle.fill")
+                                .font(.caption2)
+                            Text("Oura-Spaziergang")
+                                .font(.caption2)
+                                .fontWeight(.semibold)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.teal.opacity(0.14))
+                        .foregroundColor(.teal)
+                        .clipShape(Capsule())
+                    }
+
+                    if let readiness = sameDayReadiness {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bolt.heart.fill")
+                                .font(.caption2)
+                            Text("Readiness \(readiness)")
+                                .font(.caption2)
+                                .fontWeight(.semibold)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.cyan.opacity(0.14))
+                        .foregroundColor(.cyan)
+                        .clipShape(Capsule())
+                    }
                 }
             }
 

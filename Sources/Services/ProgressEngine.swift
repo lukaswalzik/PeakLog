@@ -54,16 +54,17 @@ enum ProgressEngine {
         bodyweightEntries: [BodyweightEntryWithPhotos],
         now: Date = Date()
     ) -> UserProgressSummary {
+        let consciousCardio = cardioSessions.filter { !$0.isAutoDetectedWalk }
         let workoutCount = workouts.count
         let totalSets = workouts.reduce(0) { $0 + $1.completedSetCount }
         let totalVolumeKg = workouts.reduce(0.0) { $0 + $1.totalVolumeKg }
-        let cardioCount = cardioSessions.count
-        let totalCardioMinutes = cardioSessions.reduce(0) { $0 + $1.durationSeconds } / 60
-        let totalZone2Minutes = cardioSessions.reduce(0) { $0 + $1.zone2Seconds } / 60
+        let cardioCount = consciousCardio.count
+        let totalCardioMinutes = consciousCardio.reduce(0) { $0 + $1.durationSeconds } / 60
+        let totalZone2Minutes = consciousCardio.reduce(0) { $0 + $1.zone2Seconds } / 60
         let totalPhotos = bodyweightEntries.reduce(0) { $0 + $1.photos.count }
 
         // Linked cardio sessions are part of their parent strength workout, so count them as one combined session
-        let standaloneCardioDates = cardioSessions.filter { $0.workoutId == nil }.map { $0.startedAt }
+        let standaloneCardioDates = consciousCardio.filter { $0.workoutId == nil }.map { $0.startedAt }
         let allActivityDates = workouts.map { $0.workout.startedAt } + standaloneCardioDates
         let streakInfo = computeWeeklyStreak(dates: allActivityDates, now: now)
 

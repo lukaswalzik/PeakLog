@@ -11,6 +11,7 @@ struct ProfileBackupView: View {
     @EnvironmentObject private var wellnessStore: WellnessStore
     @EnvironmentObject private var heartRateReceiver: HeartRateReceiver
     @EnvironmentObject private var healthKitService: HealthKitService
+    @EnvironmentObject private var ouraRingManager: OuraRingManager
     @EnvironmentObject private var liveActivityManager: WorkoutLiveActivityManager
     @EnvironmentObject private var themeManager: ThemeManager
 
@@ -25,7 +26,7 @@ struct ProfileBackupView: View {
     private var activeConnectionsSubtitle: String {
         var parts: [String] = []
         if healthKitService.isConnected { parts.append("Apple Health") }
-        if OuraService.shared.isConnected { parts.append("Oura") }
+        if ouraRingManager.hasAnyRingOrData { parts.append("Oura (Lokal)") }
         if heartRateReceiver.isEnabled { parts.append("UDP-Puls") }
         if parts.isEmpty {
             return "Apple Health, Oura Ring, Schlaf & Live-Puls"
@@ -196,7 +197,7 @@ struct ProfileBackupView: View {
                             color: .pink,
                             title: "Verbindungen & Sensoren",
                             subtitle: activeConnectionsSubtitle,
-                            subtitleColor: (healthKitService.isConnected || OuraService.shared.isConnected) ? .green : .secondary
+                            subtitleColor: (healthKitService.isConnected || ouraRingManager.hasAnyRingOrData) ? .green : .secondary
                         )
                     }
 
@@ -291,6 +292,7 @@ private struct ProfileConnectionsView: View {
     @EnvironmentObject private var wellnessStore: WellnessStore
     @EnvironmentObject private var heartRateReceiver: HeartRateReceiver
     @EnvironmentObject private var healthKitService: HealthKitService
+    @EnvironmentObject private var ouraRingManager: OuraRingManager
 
     var body: some View {
         List {
@@ -319,22 +321,25 @@ private struct ProfileConnectionsView: View {
                 }
 
                 NavigationLink {
-                    OuraIntegrationView()
+                    OuraRecoveryHubView()
                 } label: {
                     let subtitle: String = {
-                        if let latest = OuraService.shared.snapshot?.latestDay,
+                        if let latest = ouraRingManager.latestSummary,
                            let r = latest.readinessScore {
-                            return "Verbunden · Readiness \(r)/100\(latest.averageHRV.map { " · HRV \($0) ms" } ?? "")"
+                            return "Lokal · Readiness \(r)/100\(latest.averageHRVms.map { " · HRV \(Int($0.rounded())) ms" } ?? "")"
                         }
-                        return "OAuth2 Sync für Readiness, Schlaf, HRV & Workouts"
+                        if ouraRingManager.hasAnyRingOrData {
+                            return "Lokal aktiv · \(ouraRingManager.healthStore.dailySummaries.count) Tage gespeichert"
+                        }
+                        return "Lokaler BLE-Sync & Backup-Import (100 % Cloud-frei)"
                     }()
 
                     ProfileHubRow(
                         icon: "circle.circle.fill",
                         color: .cyan,
-                        title: "Oura Ring (API v2)",
+                        title: "Oura Ring (Lokal · BLE)",
                         subtitle: subtitle,
-                        subtitleColor: OuraService.shared.isConnected ? .green : .secondary
+                        subtitleColor: ouraRingManager.hasAnyRingOrData ? .green : .secondary
                     )
                 }
 

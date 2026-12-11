@@ -230,7 +230,8 @@ struct CardioFormView: View {
             zone4Seconds: z4Minutes * 60,
             zone5Seconds: z5Minutes * 60,
             notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-            workoutId: selectedWorkoutId
+            workoutId: selectedWorkoutId,
+            source: existingSession?.source ?? .manual
         )
         onSave(session)
         dismiss()
