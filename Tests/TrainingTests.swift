@@ -14,7 +14,7 @@ final class TrainingTests: XCTestCase {
         try migrator.migrate(queue)
         try queue.read { db in
             let migrations = try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations")
-            XCTAssertEqual(Set(migrations.compactMap { Int($0.dropFirst().prefix(while: { $0.isNumber })) }), Set(1...17))
+            XCTAssertEqual(Set(migrations.compactMap { Int($0.dropFirst().prefix(while: { $0.isNumber })) }), Set(1...18))
             let foods = try FoodItem.fetchAll(db)
             XCTAssertEqual(Set(foods.map(\.id)), Set(SeedFoods.defaultFoods().map(\.id)))
             XCTAssertFalse(foods.contains(where: \.isFavorite))
