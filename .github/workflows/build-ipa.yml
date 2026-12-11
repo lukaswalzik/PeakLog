@@ -12,6 +12,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Configure Git credentials for private OuraRingCore SPM package
+        env:
+          OURA_RING_CORE_TOKEN: ${{ secrets.OURA_RING_CORE_TOKEN }}
+        run: |
+          if [ -z "$OURA_RING_CORE_TOKEN" ]; then
+            echo "::error::Missing GitHub Actions secret OURA_RING_CORE_TOKEN (Fine-Grained PAT with Contents: Read on lukaswalzik/OuraBLEConsole)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${OURA_RING_CORE_TOKEN}@github.com/lukaswalzik/OuraBLEConsole.git".insteadOf "https://github.com/lukaswalzik/OuraBLEConsole.git"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

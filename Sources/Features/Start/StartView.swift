@@ -51,6 +51,12 @@ struct StartView: View {
                 }
 
                 Section {
+                    OuraRecoveryCardView()
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                }
+
+                Section {
                     weeklyDigestCard
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowBackground(Color.clear)
@@ -433,7 +439,7 @@ struct StartView: View {
             return "\(sign)\(Int(round(pct)))% vs. Vorwoche"
         }()
 
-        let thisWeekCardio = cardioStore.sessions.filter { $0.startedAt >= weekAgo }.count
+        let thisWeekCardio = cardioStore.consciousSessions.filter { $0.startedAt >= weekAgo }.count
         let avgKcal = nutritionStore.averageWeeklyCalories
         let avgProtein = nutritionStore.averageWeeklyProtein
 

@@ -127,6 +127,20 @@ enum HeartRateZone: Int, CaseIterable, Identifiable, Hashable, Codable {
     }
 }
 
+enum CardioSessionSource: String, CaseIterable, Codable, Identifiable, Hashable, DatabaseValueConvertible {
+    case manual
+    case ouraAutoDetected
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .manual: return "Manuell / Live"
+        case .ouraAutoDetected: return "Oura-Spaziergang"
+        }
+    }
+}
+
 struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "cardio_sessions"
 
@@ -145,6 +159,14 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
     var zone5Seconds: Int
     var notes: String?
     var workoutId: String?
+    var source: CardioSessionSource
+
+    enum CodingKeys: String, CodingKey {
+        case id, activityType, startedAt, durationSeconds, distanceKm
+        case avgHeartRate, maxHeartRate, calories
+        case zone1Seconds, zone2Seconds, zone3Seconds, zone4Seconds, zone5Seconds
+        case notes, workoutId, source
+    }
 
     enum Columns {
         static let id = Column(CodingKeys.id)
@@ -162,6 +184,7 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
         static let zone5Seconds = Column(CodingKeys.zone5Seconds)
         static let notes = Column(CodingKeys.notes)
         static let workoutId = Column(CodingKeys.workoutId)
+        static let source = Column(CodingKeys.source)
     }
 
     init(
@@ -179,7 +202,8 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
         zone4Seconds: Int = 0,
         zone5Seconds: Int = 0,
         notes: String? = nil,
-        workoutId: String? = nil
+        workoutId: String? = nil,
+        source: CardioSessionSource = .manual
     ) {
         self.id = id
         self.activityType = activityType
@@ -196,6 +220,31 @@ struct CardioSession: Identifiable, Equatable, Hashable, Codable, FetchableRecor
         self.zone5Seconds = zone5Seconds
         self.notes = notes
         self.workoutId = workoutId
+        self.source = source
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        activityType = try c.decode(CardioActivityType.self, forKey: .activityType)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        durationSeconds = try c.decode(Int.self, forKey: .durationSeconds)
+        distanceKm = try c.decodeIfPresent(Double.self, forKey: .distanceKm)
+        avgHeartRate = try c.decodeIfPresent(Int.self, forKey: .avgHeartRate)
+        maxHeartRate = try c.decodeIfPresent(Int.self, forKey: .maxHeartRate)
+        calories = try c.decodeIfPresent(Int.self, forKey: .calories)
+        zone1Seconds = try c.decodeIfPresent(Int.self, forKey: .zone1Seconds) ?? 0
+        zone2Seconds = try c.decodeIfPresent(Int.self, forKey: .zone2Seconds) ?? 0
+        zone3Seconds = try c.decodeIfPresent(Int.self, forKey: .zone3Seconds) ?? 0
+        zone4Seconds = try c.decodeIfPresent(Int.self, forKey: .zone4Seconds) ?? 0
+        zone5Seconds = try c.decodeIfPresent(Int.self, forKey: .zone5Seconds) ?? 0
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        workoutId = try c.decodeIfPresent(String.self, forKey: .workoutId)
+        source = try c.decodeIfPresent(CardioSessionSource.self, forKey: .source) ?? .manual
+    }
+
+    var isAutoDetectedWalk: Bool {
+        source == .ouraAutoDetected
     }
 
     var totalZoneSeconds: Int {

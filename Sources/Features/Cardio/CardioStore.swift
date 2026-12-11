@@ -33,13 +33,21 @@ final class CardioStore: ObservableObject {
         plans.first(where: { $0.isActive }) ?? plans.first
     }
 
+    var consciousSessions: [CardioSession] {
+        sessions.filter { !$0.isAutoDetectedWalk }
+    }
+
+    var autoDetectedWalkSessions: [CardioSession] {
+        sessions.filter { $0.isAutoDetectedWalk }
+    }
+
     var sessionsThisWeek: [CardioSession] {
         var isoCal = Calendar(identifier: .iso8601)
         isoCal.timeZone = .current
         let now = Date()
         let comps = isoCal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
         guard let startOfWeek = isoCal.date(from: comps) else { return [] }
-        return sessions.filter { $0.startedAt >= startOfWeek }
+        return consciousSessions.filter { $0.startedAt >= startOfWeek }
     }
 
     var minutesThisWeek: Int {
@@ -57,17 +65,17 @@ final class CardioStore: ObservableObject {
     }
 
     var totalSessionsCount: Int {
-        sessions.count
+        consciousSessions.count
     }
 
     var totalDurationMinutes: Int {
-        sessions.reduce(0) { $0 + $1.durationSeconds } / 60
+        consciousSessions.reduce(0) { $0 + $1.durationSeconds } / 60
     }
 
     func filteredSessions(days: Int?) -> [CardioSession] {
-        guard let days = days else { return sessions }
+        guard let days = days else { return consciousSessions }
         let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
-        return sessions.filter { $0.startedAt >= cutoff }
+        return consciousSessions.filter { $0.startedAt >= cutoff }
     }
 
     func zoneTotals(forDays days: Int?) -> [(zone: HeartRateZone, seconds: Int)] {

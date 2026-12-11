@@ -8,6 +8,7 @@ struct WorkoutDetailView: View {
     @EnvironmentObject private var cardioStore: CardioStore
     @EnvironmentObject private var routineStore: RoutineStore
     @EnvironmentObject private var activeCardioManager: ActiveCardioManager
+    @EnvironmentObject private var ouraRingManager: OuraRingManager
     @EnvironmentObject private var themeManager: ThemeManager
 
     let detail: WorkoutDetail
@@ -151,6 +152,10 @@ struct WorkoutDetailView: View {
                 }
 
                 summaryCard
+
+                if let ouraContext = ouraRingManager.readinessContext(for: currentDetail.workout.startedAt) {
+                    ouraRecoveryContextCard(ouraContext)
+                }
 
                 if hasHeartRateData {
                     heartRateCard
@@ -739,6 +744,46 @@ struct WorkoutDetailView: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func ouraRecoveryContextCard(_ context: OuraDayWorkoutContext) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Erholungs-Kontext (Oura)", systemImage: "bolt.heart.fill")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.teal)
+                Spacer()
+                if let score = context.readinessScore {
+                    Text("Readiness \(score)/100")
+                        .font(.caption2)
+                        .fontWeight(.bold)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background((score >= 80 ? Color.green : (score >= 65 ? Color.orange : Color.red)).opacity(0.16))
+                        .foregroundColor(score >= 80 ? .green : (score >= 65 ? .orange : .red))
+                        .clipShape(Capsule())
+                }
+            }
+
+            HStack(spacing: 8) {
+                if let sleepMins = context.sleepDurationMinutes, sleepMins > 0 {
+                    let h = sleepMins / 60
+                    let m = sleepMins % 60
+                    MetricTile(title: "Schlaf", value: String(format: "%dh %02dm", h, m))
+                }
+                if let hrv = context.averageHRVms {
+                    MetricTile(title: "HRV", value: "\(Int(hrv.rounded())) ms")
+                }
+                if let rhr = context.restingHeartRateBPM {
+                    MetricTile(title: "Ruhepuls", value: "\(Int(rhr.rounded())) bpm")
                 }
             }
         }

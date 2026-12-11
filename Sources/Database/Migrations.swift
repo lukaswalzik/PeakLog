@@ -456,6 +456,12 @@ enum Migrations {
             }
         }
 
+        migrator.registerMigration("v18_cardio_session_source") { db in
+            try db.alter(table: "cardio_sessions") { t in
+                t.add(column: "source", .text).notNull().defaults(to: "manual")
+            }
+        }
+
         return migrator
     }
 }

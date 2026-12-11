@@ -13,6 +13,7 @@ final class WidgetDataSyncManager: ObservableObject {
     private weak var routineStore: RoutineStore?
     private weak var nutritionStore: NutritionStore?
     private weak var wellnessStore: WellnessStore?
+    private weak var ouraRingManager: OuraRingManager?
 
     private var cancellables: Set<AnyCancellable> = []
     private var debounceWorkItem: DispatchWorkItem?
@@ -55,7 +56,8 @@ final class WidgetDataSyncManager: ObservableObject {
         bodyweightStore: BodyweightStore,
         routineStore: RoutineStore,
         nutritionStore: NutritionStore,
-        wellnessStore: WellnessStore
+        wellnessStore: WellnessStore,
+        ouraRingManager: OuraRingManager? = nil
     ) {
         self.historyStore = historyStore
         self.cardioStore = cardioStore
@@ -63,6 +65,7 @@ final class WidgetDataSyncManager: ObservableObject {
         self.routineStore = routineStore
         self.nutritionStore = nutritionStore
         self.wellnessStore = wellnessStore
+        self.ouraRingManager = ouraRingManager
 
         cancellables.removeAll()
 
@@ -112,6 +115,11 @@ final class WidgetDataSyncManager: ObservableObject {
             .store(in: &cancellables)
 
         wellnessStore.$readinessLogs
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.scheduleSync() }
+            .store(in: &cancellables)
+
+        ouraRingManager?.healthStore.$nightEvaluations
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.scheduleSync() }
             .store(in: &cancellables)
@@ -198,7 +206,7 @@ final class WidgetDataSyncManager: ObservableObject {
             }
         }
 
-        for session in cardioSessions {
+        for session in cardioSessions where !session.isAutoDetectedWalk {
             let date = session.startedAt
             if isoCal.isDate(date, inSameDayAs: now) {
                 trainedToday = true
@@ -228,11 +236,13 @@ final class WidgetDataSyncManager: ObservableObject {
         }
 
         let readinessScore: Int?
-        if let latest = wellnessStore.latestReadiness,
-           Calendar.current.isDateInToday(latest.recordedAt) {
+        if let ouraToday = ouraRingManager?.readinessContext(for: now)?.readinessScore {
+            readinessScore = ouraToday
+        } else if let latest = wellnessStore.latestReadiness,
+                  Calendar.current.isDateInToday(latest.recordedAt) {
             readinessScore = latest.readinessScore
         } else {
-            readinessScore = wellnessStore.latestReadiness?.readinessScore
+            readinessScore = ouraRingManager?.latestSummary?.readinessScore ?? wellnessStore.latestReadiness?.readinessScore
         }
 
         let snapshot = PeakLogWidgetSnapshot(

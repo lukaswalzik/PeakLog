@@ -16,6 +16,7 @@ struct StrongTrackerApp: App {
     @StateObject private var wellnessStore: WellnessStore
     @StateObject private var heartRateReceiver: HeartRateReceiver
     @StateObject private var healthKitService: HealthKitService
+    @StateObject private var ouraRingManager: OuraRingManager
     @StateObject private var liveActivityManager: WorkoutLiveActivityManager
     @StateObject private var widgetSyncManager: WidgetDataSyncManager
     @StateObject private var themeManager: ThemeManager
@@ -46,11 +47,23 @@ struct StrongTrackerApp: App {
         let hStore = HistoryStore(database: db)
         let bwStore = BodyweightStore(database: db)
         let cStore = CardioStore(database: db)
-        cStore.onSessionSaved = { session in
-            hkService.saveCardioSession(session)
-        }
         let nStore = NutritionStore(database: db)
         let wStore = WellnessStore(database: db)
+
+        let ouraManager = OuraRingManager()
+        ouraManager.bind(
+            wellnessStore: wStore,
+            historyStore: hStore,
+            cardioStore: cStore,
+            bodyweightStore: bwStore,
+            nutritionStore: nStore
+        )
+
+        cStore.onSessionSaved = { session in
+            if ouraManager.shouldExportCardioSessionToHealthKit(session) {
+                hkService.saveCardioSession(session)
+            }
+        }
 
         let cardioManager = ActiveCardioManager()
         cardioManager.bind(
@@ -77,7 +90,8 @@ struct StrongTrackerApp: App {
             bodyweightStore: bwStore,
             routineStore: rStore,
             nutritionStore: nStore,
-            wellnessStore: wStore
+            wellnessStore: wStore,
+            ouraRingManager: ouraManager
         )
 
         _exerciseStore = StateObject(wrappedValue: ExerciseStore(database: db))
@@ -93,6 +107,7 @@ struct StrongTrackerApp: App {
         _wellnessStore = StateObject(wrappedValue: wStore)
         _heartRateReceiver = StateObject(wrappedValue: hrReceiver)
         _healthKitService = StateObject(wrappedValue: hkService)
+        _ouraRingManager = StateObject(wrappedValue: ouraManager)
         _liveActivityManager = StateObject(wrappedValue: activityManager)
         _widgetSyncManager = StateObject(wrappedValue: widgetSync)
         _themeManager = StateObject(wrappedValue: ThemeManager())
@@ -119,6 +134,7 @@ struct StrongTrackerApp: App {
                 .environmentObject(wellnessStore)
                 .environmentObject(heartRateReceiver)
                 .environmentObject(healthKitService)
+                .environmentObject(ouraRingManager)
                 .environmentObject(liveActivityManager)
                 .environmentObject(widgetSyncManager)
                 .environmentObject(themeManager)
