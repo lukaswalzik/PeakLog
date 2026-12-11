@@ -61,6 +61,22 @@ struct OuraRecoveryHubView: View {
                 if let err = importError {
                     bannerRow(icon: "exclamationmark.triangle.fill", text: err, color: .orange)
                 }
+                if ouraRingManager.bleManager.hasSavedPeripheral && !ouraRingManager.bleManager.isAuthKeyValid {
+                    Button {
+                        isShowingSettings = true
+                    } label: {
+                        bannerRow(
+                            icon: "key.fill",
+                            text: "Auth-Key fehlt – tippe hier, um deinen 16-Byte-Hex-Key einmalig einzutragen.",
+                            color: .orange
+                        )
+                    }
+                    .buttonStyle(.plain)
+                } else if let status = ouraRingManager.bleManager.syncStatusText,
+                          !ouraRingManager.bleManager.isSyncing,
+                          !status.isEmpty {
+                    bannerRow(icon: "exclamationmark.triangle.fill", text: status, color: .orange)
+                }
 
                 if ouraRingManager.needsDeloadHint {
                     deloadBanner
@@ -174,13 +190,20 @@ struct OuraRecoveryHubView: View {
             Spacer()
 
             Button {
-                if ouraRingManager.bleManager.hasSavedPeripheral {
+                if ouraRingManager.bleManager.hasSavedPeripheral && ouraRingManager.bleManager.isAuthKeyValid {
                     ouraRingManager.syncNow()
                 } else {
                     isShowingSettings = true
                 }
             } label: {
-                Text(ouraRingManager.bleManager.isSyncing ? "Läuft…" : (ouraRingManager.bleManager.hasSavedPeripheral ? "Sync" : "Einrichten"))
+                let buttonTitle: String = {
+                    if ouraRingManager.bleManager.isSyncing { return "Läuft…" }
+                    if ouraRingManager.bleManager.hasSavedPeripheral && ouraRingManager.bleManager.isAuthKeyValid {
+                        return "Sync"
+                    }
+                    return "Einrichten"
+                }()
+                Text(buttonTitle)
                     .font(.caption)
                     .fontWeight(.semibold)
             }

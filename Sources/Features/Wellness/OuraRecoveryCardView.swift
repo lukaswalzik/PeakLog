@@ -88,7 +88,7 @@ struct OuraRecoveryCardView: View {
 
                     Spacer()
 
-                    if ouraRingManager.bleManager.hasSavedPeripheral {
+                    if ouraRingManager.bleManager.hasSavedPeripheral && ouraRingManager.bleManager.isAuthKeyValid {
                         Button {
                             ouraRingManager.syncNow()
                         } label: {

@@ -8,6 +8,26 @@ import UniformTypeIdentifiers
 struct OuraRingSettingsView: View {
     @EnvironmentObject private var ouraRingManager: OuraRingManager
 
+    var body: some View {
+        OuraRingSettingsContent(
+            ouraRingManager: ouraRingManager,
+            ble: ouraRingManager.bleManager,
+            hk: ouraRingManager.healthKitManager,
+            healthStore: ouraRingManager.healthStore,
+            registry: ouraRingManager.ringRegistry,
+            profileStore: ouraRingManager.profileStore
+        )
+    }
+}
+
+private struct OuraRingSettingsContent: View {
+    @ObservedObject var ouraRingManager: OuraRingManager
+    @ObservedObject var ble: OuraBLEManager
+    @ObservedObject var hk: HealthKitManager
+    @ObservedObject var healthStore: HealthStore
+    @ObservedObject var registry: RingRegistryStore
+    @ObservedObject var profileStore: UserProfileStore
+
     @State private var isShowingImporter: Bool = false
     @State private var importFeedback: String? = nil
     @State private var importError: String? = nil
@@ -15,11 +35,11 @@ struct OuraRingSettingsView: View {
     @State private var exportedBinaryURL: URL? = nil
     @State private var showResetCursorConfirm: Bool = false
     @State private var ringToResetCursor: KnownRingProfile? = nil
+    @State private var showBLELog: Bool = false
 
-    private var ble: OuraBLEManager { ouraRingManager.bleManager }
-    private var hk: HealthKitManager { ouraRingManager.healthKitManager }
-    private var healthStore: HealthStore { ouraRingManager.healthStore }
-    private var registry: RingRegistryStore { ouraRingManager.ringRegistry }
+    private var isConnectingOrDiscovering: Bool {
+        ble.connectionState == .connecting || ble.connectionState == .discovering
+    }
 
     var body: some View {
         List {
@@ -44,6 +64,7 @@ struct OuraRingSettingsView: View {
             backupMigrationSection
             appleHealthExportSection
             profileInfoSection
+            bleLogSection
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Oura Ring Einstellungen")
@@ -90,12 +111,34 @@ struct OuraRingSettingsView: View {
     private var ringConnectionSection: some View {
         Section(
             header: Text("Oura Ring (BLE · Lokal)"),
-            footer: Text("Bluetooth-Status: \(ble.bluetoothStateDescription). PeakLog nutzt kein dauerhaftes Hintergrund-BLE – die Verbindung wird nach jedem Sync automatisch getrennt.")
+            footer: Text("Bluetooth-Status: \(ble.bluetoothStateDescription). PeakLog nutzt kein dauerhaftes Hintergrund-BLE – die Verbindung wird nach jedem Sync automatisch getrennt. Falls das Verbinden hängt, stelle sicher, dass OuraBLEConsole oder die offizielle Oura-App nicht parallel verbunden sind.")
         ) {
-            HStack {
-                Label(ble.connectionState.label, systemImage: ble.connectionState == .connected ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
-                    .foregroundColor(ble.connectionState == .connected ? .green : .primary)
+            HStack(spacing: 10) {
+                if isConnectingOrDiscovering || ble.isSyncing {
+                    ProgressView()
+                } else {
+                    Image(systemName: ble.connectionState == .connected ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
+                        .foregroundColor(ble.connectionState == .connected ? .green : .secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ble.connectionState.label)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(ble.connectionState == .connected ? .green : .primary)
+                    if let status = ble.syncStatusText, !status.isEmpty {
+                        Text(status)
+                            .font(.caption2)
+                            .foregroundColor(ble.isSyncing ? .blue : .orange)
+                    } else if ble.connectionState == .connected {
+                        Text("Auth: \(ble.authState.label)" + (ble.isNotifying ? " · Notify aktiv" : " · Notify startet…"))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
                 Spacer()
+
                 if let battery = ouraRingManager.latestBatteryPercent {
                     Text("\(battery)% Akku")
                         .font(.caption)
@@ -104,19 +147,32 @@ struct OuraRingSettingsView: View {
             }
 
             if ble.connectionState == .connected {
-                HStack {
-                    Button {
-                        ouraRingManager.syncNow()
-                    } label: {
-                        Label(ble.isSyncing ? (ble.syncStatusText ?? "Synchronisiere…") : "Jetzt synchronisieren", systemImage: "arrow.triangle.2.circlepath")
+                Button {
+                    ouraRingManager.syncNow()
+                } label: {
+                    HStack {
+                        Label(
+                            ble.isSyncing ? (ble.syncStatusText ?? "Synchronisiere…") : "Jetzt synchronisieren",
+                            systemImage: "arrow.triangle.2.circlepath"
+                        )
+                        Spacer()
+                        if ble.isSyncing {
+                            ProgressView()
+                        }
                     }
-                    .disabled(ble.isSyncing)
+                }
+                .disabled(ble.isSyncing || !ble.isAuthKeyValid)
 
-                    Spacer()
-
-                    Button("Trennen", role: .destructive) {
-                        ble.disconnect()
-                    }
+                Button(role: .destructive) {
+                    ble.disconnect()
+                } label: {
+                    Label("Verbindung trennen", systemImage: "xmark.circle")
+                }
+            } else if isConnectingOrDiscovering {
+                Button(role: .destructive) {
+                    ble.disconnect()
+                } label: {
+                    Label("Verbinden abbrechen", systemImage: "xmark.circle")
                 }
             } else {
                 Button {
@@ -137,7 +193,7 @@ struct OuraRingSettingsView: View {
                 .disabled(!ble.isBluetoothPoweredOn)
             }
 
-            if !ble.discoveredPeripherals.isEmpty {
+            if !ble.discoveredPeripherals.isEmpty && ble.connectionState != .connected {
                 ForEach(ble.discoveredPeripherals) { device in
                     Button {
                         ble.connect(to: device)
@@ -148,17 +204,24 @@ struct OuraRingSettingsView: View {
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
                                     .foregroundColor(.primary)
-                                Text(String(device.id.uuidString.prefix(8)) + (device.rssi.map { " · \($0) dBm" } ?? ""))
+                                Text(String(device.id.uuidString.prefix(8))
+                                     + (device.isSystemConnected ? " · iOS-verbunden" : "")
+                                     + (device.rssi.map { " · \($0) dBm" } ?? ""))
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                             }
                             Spacer()
-                            Text("Verbinden")
-                                .font(.caption)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.accentColor)
+                            if isConnectingOrDiscovering && ble.connectedRingId == device.id.uuidString {
+                                ProgressView()
+                            } else {
+                                Text("Verbinden")
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.accentColor)
+                            }
                         }
                     }
+                    .disabled(isConnectingOrDiscovering)
                 }
             }
 
@@ -174,6 +237,16 @@ struct OuraRingSettingsView: View {
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
+
+                        if ble.connectionState == .disconnected {
+                            Button("Verbinden") {
+                                ble.connectToKnownRing(ring)
+                            }
+                            .font(.caption2)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                        }
+
                         Button("Cursor 0") {
                             ringToResetCursor = ring
                             showResetCursorConfirm = true
@@ -192,15 +265,12 @@ struct OuraRingSettingsView: View {
     private var authKeySection: some View {
         Section(
             header: Text("AES-128 Auth-Key"),
-            footer: Text("Hinweis: Beim Backup-Import aus OuraBLEConsole wird der Auth-Key aus Sicherheitsgründen nicht mitexportiert. Trage deinen 16-Byte-Hex-Key (32 Zeichen) hier einmalig ein oder teste den Werks-Key.")
+            footer: Text("Hinweis: Beim Backup-Import aus OuraBLEConsole wird der Auth-Key aus Sicherheitsgründen nicht mitexportiert. Trage deinen 16-Byte-Hex-Key (32 Zeichen) hier einmalig ein – danach authentifiziert und synchronisiert der Ring automatisch.")
         ) {
-            SecureField("32 Hex-Zeichen (16 Bytes)", text: Binding(
-                get: { ble.authKeyHex },
-                set: { ble.authKeyHex = $0 }
-            ))
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .font(.system(.caption, design: .monospaced))
+            SecureField("32 Hex-Zeichen (16 Bytes)", text: $ble.authKeyHex)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.system(.caption, design: .monospaced))
 
             HStack {
                 Label(
@@ -212,10 +282,24 @@ struct OuraRingSettingsView: View {
                 Spacer()
                 Text(ble.authState.label)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(ble.authState == .authenticated ? .green : .secondary)
+            }
+
+            if let failure = ble.authState.failureReason {
+                Text(failure)
+                    .font(.caption2)
+                    .foregroundColor(.red)
             }
 
             if ble.connectionState == .connected && ble.isAuthKeyValid {
+                if ble.authState != .authenticated {
+                    Button {
+                        ble.authenticate(fetchBatteryOnSuccess: true)
+                    } label: {
+                        Label("Jetzt authentifizieren", systemImage: "lock.open.fill")
+                    }
+                }
+
                 Button {
                     ble.autoDetectAuthMode()
                 } label: {
@@ -237,11 +321,7 @@ struct OuraRingSettingsView: View {
             footer: Text("Im Akku-Schonmodus trennt PeakLog die BLE-Verbindung 1,5 Sekunden nach jedem Sync automatisch. Auto-Sync startet maximal alle 30 Minuten beim Öffnen der App.")
         ) {
             Toggle("Auto-Sync beim App-Start (30 Min.)", isOn: $ouraRingManager.autoSyncOnLaunchEnabled)
-
-            Toggle("Akku-Schonmodus (Auto-Disconnect)", isOn: Binding(
-                get: { ble.powerSaverDisconnectAfterSync },
-                set: { ble.powerSaverDisconnectAfterSync = $0 }
-            ))
+            Toggle("Akku-Schonmodus (Auto-Disconnect)", isOn: $ble.powerSaverDisconnectAfterSync)
         }
     }
 
@@ -293,19 +373,19 @@ struct OuraRingSettingsView: View {
             header: Text("Apple Health Export (Oura-Daten)"),
             footer: Text("Alle Kategorien sind standardmäßig AUS. PeakLog prüft vor jedem Schreiben alle Apple-Health-Quellen auf bestehende oura_*-IDs (inkl. früherer OuraBLEConsole-Exporte), um Duplikate zuverlässig zu verhindern. Deaktiviere den Health-Export in OuraBLEConsole, wenn PeakLog schreibt.")
         ) {
-            Toggle("Schlafphasen exportieren", isOn: Binding(get: { hk.exportSleep }, set: { hk.exportSleep = $0 }))
-            Toggle("Herzfrequenz exportieren", isOn: Binding(get: { hk.exportHeartRate }, set: { hk.exportHeartRate = $0 }))
-            Toggle("Ruhepuls exportieren", isOn: Binding(get: { hk.exportRestingHeartRate }, set: { hk.exportRestingHeartRate = $0 }))
-            Toggle("Schritte exportieren", isOn: Binding(get: { hk.exportSteps }, set: { hk.exportSteps = $0 }))
-            Toggle("Aktiv-Kalorien exportieren", isOn: Binding(get: { hk.exportActiveCalories }, set: { hk.exportActiveCalories = $0 }))
-            Toggle("SpO2 exportieren", isOn: Binding(get: { hk.exportSpO2 }, set: { hk.exportSpO2 = $0 }))
+            Toggle("Schlafphasen exportieren", isOn: $hk.exportSleep)
+            Toggle("Herzfrequenz exportieren", isOn: $hk.exportHeartRate)
+            Toggle("Ruhepuls exportieren", isOn: $hk.exportRestingHeartRate)
+            Toggle("Schritte exportieren", isOn: $hk.exportSteps)
+            Toggle("Aktiv-Kalorien exportieren", isOn: $hk.exportActiveCalories)
+            Toggle("SpO2 exportieren", isOn: $hk.exportSpO2)
 
             if hk.isAnyCategoryEnabled {
                 Button {
                     hk.exportSummaries(
                         healthStore.dailySummaries,
-                        weightKg: ouraRingManager.profileStore.weightKg,
-                        ageYears: ouraRingManager.profileStore.ageYears
+                        weightKg: profileStore.weightKg,
+                        ageYears: profileStore.ageYears
                     )
                 } label: {
                     HStack {
@@ -337,30 +417,50 @@ struct OuraRingSettingsView: View {
             HStack {
                 Text("Gewicht")
                 Spacer()
-                Text("\(Formatters.weight(ouraRingManager.profileStore.weightKg)) kg")
+                Text("\(Formatters.weight(profileStore.weightKg)) kg")
                     .foregroundColor(.secondary)
             }
             HStack {
                 Text("Alter")
                 Spacer()
-                Text("\(ouraRingManager.profileStore.ageYears) Jahre")
+                Text("\(profileStore.ageYears) Jahre")
                     .foregroundColor(.secondary)
             }
             Stepper(
-                value: Binding(
-                    get: { ouraRingManager.profileStore.sleepGoalHours },
-                    set: { ouraRingManager.profileStore.sleepGoalHours = $0 }
-                ),
+                value: $profileStore.sleepGoalHours,
                 in: 5.0...10.5,
                 step: 0.25
             ) {
                 HStack {
                     Text("Schlafziel")
                     Spacer()
-                    Text(String(format: "%.2f Std.", ouraRingManager.profileStore.sleepGoalHours))
+                    Text(String(format: "%.2f Std.", profileStore.sleepGoalHours))
                         .foregroundColor(.secondary)
                 }
             }
+        }
+    }
+
+    // MARK: - 7. Compact BLE Diagnostic Log
+
+    private var bleLogSection: some View {
+        Section {
+            DisclosureGroup("BLE-Diagnose-Log (\(ble.logs.count))", isExpanded: $showBLELog) {
+                let recent = Array(ble.logs.suffix(12).reversed())
+                if recent.isEmpty {
+                    Text("Noch keine BLE-Einträge.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(recent) { entry in
+                        Text(entry.formattedLine)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundColor(entry.direction == .err ? .red : .secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .font(.caption)
         }
     }
 }
