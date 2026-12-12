@@ -3,9 +3,9 @@ import SwiftUI
 struct RootTabView: View {
     enum Tab: Hashable {
         case start
+        case recovery
         case nutrition
         case history
-        case exercises
         case profile
     }
 
@@ -71,12 +71,23 @@ struct RootTabView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
-                StartView()
+                StartView(onOpenRecoveryTab: {
+                    selectedTab = .recovery
+                })
                     .toolbarBackground(.visible, for: .tabBar)
                     .tabItem {
                         Label("Start", systemImage: "figure.strengthtraining.traditional")
                     }
                     .tag(Tab.start)
+
+                NavigationStack {
+                    OuraRecoveryHubView(isRootTab: true)
+                }
+                .toolbarBackground(.visible, for: .tabBar)
+                .tabItem {
+                    Label("Erholung", systemImage: "bolt.heart.fill")
+                }
+                .tag(Tab.recovery)
 
                 NutritionView()
                     .toolbarBackground(.visible, for: .tabBar)
@@ -91,13 +102,6 @@ struct RootTabView: View {
                         Label("Verlauf", systemImage: "clock.arrow.circlepath")
                     }
                     .tag(Tab.history)
-
-                ExerciseListView()
-                    .toolbarBackground(.visible, for: .tabBar)
-                    .tabItem {
-                        Label("Übungen", systemImage: "dumbbell")
-                    }
-                    .tag(Tab.exercises)
 
                 ProfileBackupView()
                     .toolbarBackground(.visible, for: .tabBar)
@@ -166,12 +170,14 @@ struct RootTabView: View {
                 switch url.lastPathComponent {
                 case "start":
                     selectedTab = .start
+                case "recovery", "oura":
+                    selectedTab = .recovery
                 case "nutrition":
                     selectedTab = .nutrition
                 case "history":
                     selectedTab = .history
                 case "exercises":
-                    selectedTab = .exercises
+                    selectedTab = .start
                 case "profile":
                     selectedTab = .profile
                 default:

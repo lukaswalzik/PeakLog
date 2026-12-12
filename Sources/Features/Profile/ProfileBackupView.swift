@@ -3,6 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ProfileBackupView: View {
+    @EnvironmentObject private var exerciseStore: ExerciseStore
     @EnvironmentObject private var historyStore: HistoryStore
     @EnvironmentObject private var restTimerManager: RestTimerManager
     @EnvironmentObject private var bodyweightStore: BodyweightStore
@@ -68,6 +69,19 @@ struct ProfileBackupView: View {
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                     .listRowBackground(Color.clear)
+                }
+
+                Section(header: Text("Training")) {
+                    NavigationLink {
+                        ExerciseListView()
+                    } label: {
+                        ProfileHubRow(
+                            icon: "dumbbell.fill",
+                            color: themeManager.preset.accentColor,
+                            title: "Übungsbibliothek",
+                            subtitle: "\(exerciseStore.exercises.count) Übungen · Eigene anlegen & bearbeiten"
+                        )
+                    }
                 }
 
                 Section(header: Text("Körper & Fortschritt")) {

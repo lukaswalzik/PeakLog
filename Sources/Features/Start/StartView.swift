@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct StartView: View {
+    var onOpenRecoveryTab: (() -> Void)? = nil
+
     @EnvironmentObject private var routineStore: RoutineStore
     @EnvironmentObject private var activeWorkoutManager: ActiveWorkoutManager
     @EnvironmentObject private var activeCardioManager: ActiveCardioManager
@@ -51,7 +53,7 @@ struct StartView: View {
                 }
 
                 Section {
-                    OuraRecoveryCardView()
+                    OuraRecoveryCardView(onOpenRecoveryTab: onOpenRecoveryTab)
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowBackground(Color.clear)
                 }
@@ -158,7 +160,14 @@ struct StartView: View {
                         EditButton()
                     }
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    NavigationLink {
+                        ExerciseListView()
+                    } label: {
+                        Image(systemName: "dumbbell")
+                    }
+                    .accessibilityLabel("Übungen")
+
                     Button {
                         activeSheet = .createRoutine
                     } label: {

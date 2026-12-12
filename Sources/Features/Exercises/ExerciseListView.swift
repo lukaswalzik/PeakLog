@@ -20,70 +20,69 @@ struct ExerciseListView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                muscleGroupFilterBar
+        VStack(spacing: 0) {
+            muscleGroupFilterBar
 
-                if filteredExercises.isEmpty {
-                    EmptyStateView(
-                        systemImage: "magnifyingglass",
-                        title: "Keine Übungen gefunden",
-                        message: "Ändere den Filter oder lege eine eigene Übung an.",
-                        actionTitle: "Neue Übung anlegen"
-                    ) {
-                        isShowingCreateSheet = true
-                    }
-                } else {
-                    List {
-                        ForEach(filteredExercises) { exercise in
-                            NavigationLink {
-                                ExerciseDetailView(exercise: exercise)
+            if filteredExercises.isEmpty {
+                EmptyStateView(
+                    systemImage: "magnifyingglass",
+                    title: "Keine Übungen gefunden",
+                    message: "Ändere den Filter oder lege eine eigene Übung an.",
+                    actionTitle: "Neue Übung anlegen"
+                ) {
+                    isShowingCreateSheet = true
+                }
+            } else {
+                List {
+                    ForEach(filteredExercises) { exercise in
+                        NavigationLink {
+                            ExerciseDetailView(exercise: exercise)
+                        } label: {
+                            ExerciseRowView(exercise: exercise)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                exerciseStore.archiveOrDelete(exercise)
                             } label: {
-                                ExerciseRowView(exercise: exercise)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    exerciseStore.archiveOrDelete(exercise)
-                                } label: {
-                                    Label("Entfernen", systemImage: "trash")
-                                }
+                                Label("Entfernen", systemImage: "trash")
                             }
                         }
                     }
-                    .listStyle(.plain)
                 }
+                .listStyle(.plain)
             }
-            .navigationTitle("Übungen")
-            .searchable(text: $searchText, prompt: "Übung, Muskel oder Gerät suchen")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        isShowingCreateSheet = true
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
-                    }
-                    .accessibilityLabel("Neue Übung")
+        }
+        .navigationTitle("Übungen")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "Übung, Muskel oder Gerät suchen")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    isShowingCreateSheet = true
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
                 }
+                .accessibilityLabel("Neue Übung")
             }
-            .sheet(isPresented: $isShowingCreateSheet) {
-                ExerciseFormView { newExercise in
-                    exerciseStore.save(newExercise)
+        }
+        .sheet(isPresented: $isShowingCreateSheet) {
+            ExerciseFormView { newExercise in
+                exerciseStore.save(newExercise)
+            }
+        }
+        .alert(
+            "Fehler",
+            isPresented: Binding(
+                get: { exerciseStore.errorMessage != nil },
+                set: { isPresented in
+                    if !isPresented { exerciseStore.errorMessage = nil }
                 }
-            }
-            .alert(
-                "Fehler",
-                isPresented: Binding(
-                    get: { exerciseStore.errorMessage != nil },
-                    set: { isPresented in
-                        if !isPresented { exerciseStore.errorMessage = nil }
-                    }
-                )
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(exerciseStore.errorMessage ?? "")
-            }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exerciseStore.errorMessage ?? "")
         }
     }
 
@@ -197,7 +196,9 @@ private struct ExerciseRowView: View {
 
 struct ExerciseListView_Previews: PreviewProvider {
     static var previews: some View {
-        ExerciseListView()
-            .environmentObject(ExerciseStore(database: .makeInMemory()))
+        NavigationStack {
+            ExerciseListView()
+        }
+        .environmentObject(ExerciseStore(database: .makeInMemory()))
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 /// Tapping drills down into `OuraRecoveryHubView`.
 struct OuraRecoveryCardView: View {
     @EnvironmentObject private var ouraRingManager: OuraRingManager
+    var onOpenRecoveryTab: (() -> Void)? = nil
 
     private var latest: DailyHealthSummary? {
         ouraRingManager.latestSummary
@@ -30,11 +31,24 @@ struct OuraRecoveryCardView: View {
         return parts.joined(separator: " · ")
     }
 
-    var body: some View {
-        if !ouraRingManager.hasAnyRingOrData {
+    @ViewBuilder
+    private func openHubTrigger<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        if let onOpenRecoveryTab {
+            Button(action: onOpenRecoveryTab, label: label)
+                .buttonStyle(.plain)
+        } else {
             NavigationLink {
                 OuraRecoveryHubView()
             } label: {
+                label()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    var body: some View {
+        if !ouraRingManager.hasAnyRingOrData {
+            openHubTrigger {
                 HStack(spacing: 12) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -62,13 +76,10 @@ struct OuraRecoveryCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .strongCard(padding: 12)
             }
-            .buttonStyle(.plain)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    NavigationLink {
-                        OuraRecoveryHubView()
-                    } label: {
+                    openHubTrigger {
                         HStack(spacing: 6) {
                             Image(systemName: "bolt.heart.fill")
                                 .foregroundColor(.teal)
@@ -84,7 +95,6 @@ struct OuraRecoveryCardView: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
 
                     Spacer()
 
@@ -112,19 +122,14 @@ struct OuraRecoveryCardView: View {
                         .accessibilityLabel("Oura Ring synchronisieren")
                     }
 
-                    NavigationLink {
-                        OuraRecoveryHubView()
-                    } label: {
+                    openHubTrigger {
                         Image(systemName: "chevron.right")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
-                    .buttonStyle(.plain)
                 }
 
-                NavigationLink {
-                    OuraRecoveryHubView()
-                } label: {
+                openHubTrigger {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             compactTile(
@@ -171,7 +176,6 @@ struct OuraRecoveryCardView: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .strongCard(padding: 12)

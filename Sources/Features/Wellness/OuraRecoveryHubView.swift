@@ -1,10 +1,13 @@
 import Charts
 import OuraRingCore
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Dedicated drill-down hub for local Oura Gen3 recovery, sleep, activity, trends, and AAD walk proposals.
 struct OuraRecoveryHubView: View {
+    var isRootTab: Bool = false
+
     @EnvironmentObject private var ouraRingManager: OuraRingManager
     @EnvironmentObject private var wellnessStore: WellnessStore
 
@@ -29,6 +32,9 @@ struct OuraRecoveryHubView: View {
     @State private var selectedTab: HubTab = .readiness
     @State private var selectedDayId: String? = nil
     @State private var selectedTrendMetric: TrendChartMetric = .readiness
+    @State private var selectedSleepEpochId: UUID? = nil
+    @State private var selectedSleepScrubDate: Date? = nil
+    @State private var selectedActivityHour: Int? = nil
     @State private var showSuppressedProposals: Bool = false
     @State private var isShowingSettings: Bool = false
     @State private var isShowingQuickImporter: Bool = false
@@ -119,8 +125,18 @@ struct OuraRecoveryHubView: View {
             .padding(16)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Erholung & Oura")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(isRootTab ? "Erholung" : "Erholung & Oura")
+        .navigationBarTitleDisplayMode(isRootTab ? .large : .inline)
+        .onChange(of: selectedDayId) { _ in
+            selectedSleepEpochId = nil
+            selectedSleepScrubDate = nil
+            selectedActivityHour = nil
+        }
+        .onChange(of: selectedTab) { _ in
+            selectedSleepEpochId = nil
+            selectedSleepScrubDate = nil
+            selectedActivityHour = nil
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if ouraRingManager.bleManager.hasSavedPeripheral {
@@ -446,12 +462,21 @@ struct OuraRecoveryHubView: View {
 
     // MARK: - Day Picker
 
+    private func dayPillScore(for summary: DailyHealthSummary) -> Int? {
+        switch selectedTab {
+        case .readiness: return summary.readinessScore
+        case .sleep: return summary.sleepScore
+        case .activity: return summary.activityScore
+        }
+    }
+
     private var dayPickerStrip: some View {
         let recent = Array(evaluations.suffix(14).reversed())
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(recent) { eval in
                     let isSelected = activeEvaluation?.id == eval.id
+                    let score = dayPillScore(for: eval.summary)
                     Button {
                         selectedDayId = eval.id
                     } label: {
@@ -459,7 +484,7 @@ struct OuraRecoveryHubView: View {
                             Text(eval.summary.shortDateLabel)
                                 .font(.caption2)
                                 .fontWeight(.semibold)
-                            Text(eval.summary.readinessScore.map { "\($0)" } ?? "–")
+                            Text(score.map { "\($0)" } ?? "–")
                                 .font(.caption)
                                 .fontWeight(.bold)
                                 .monospacedDigit()
@@ -648,30 +673,122 @@ struct OuraRecoveryHubView: View {
                     )
                 }
 
-                if !s.sleepEpochs.isEmpty {
+                let knownEpochs = s.sleepEpochs.filter { $0.stage.isKnown }
+                if !knownEpochs.isEmpty {
                     Divider()
-                    Text("Hypnogramm")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-
-                    let knownEpochs = s.sleepEpochs.filter { $0.stage.isKnown }
-                    Chart(knownEpochs) { epoch in
-                        BarMark(
-                            xStart: .value("Start", epoch.timestamp),
-                            xEnd: .value("Ende", epoch.endTimestamp),
-                            y: .value("Phase", stageLabel(epoch.stage))
-                        )
-                        .foregroundStyle(stageColor(epoch.stage))
-                        .cornerRadius(3)
-                    }
-                    .chartYAxis {
-                        AxisMarks(position: .leading)
-                    }
-                    .frame(height: 150)
+                    hypnogramSection(knownEpochs: knownEpochs)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .strongCard()
+        }
+    }
+
+    @ViewBuilder
+    private func hypnogramSection(knownEpochs: [SleepEpoch]) -> some View {
+        let selectedEpoch = selectedSleepEpochId.flatMap { id in
+            knownEpochs.first { $0.id == id }
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Hypnogramm")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Spacer()
+                if selectedEpoch == nil {
+                    Text("Gedrückt halten & wischen")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if let sel = selectedEpoch {
+                Button {
+                    selectedSleepEpochId = nil
+                    selectedSleepScrubDate = nil
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(stageColor(sel.stage))
+                            .frame(width: 8, height: 8)
+                        Text("\(Self.clockTime(sel.timestamp))–\(Self.clockTime(sel.endTimestamp)) · \(stageLabel(sel.stage)) (\(Self.epochDurationText(sel.durationSeconds)))")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .opacity(0.7)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(stageColor(sel.stage).opacity(0.14))
+                    .foregroundColor(stageColor(sel.stage))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Chart {
+                ForEach(knownEpochs) { epoch in
+                    BarMark(
+                        xStart: .value("Start", epoch.timestamp),
+                        xEnd: .value("Ende", epoch.endTimestamp),
+                        y: .value("Phase", stageLabel(epoch.stage))
+                    )
+                    .foregroundStyle(
+                        stageColor(epoch.stage)
+                            .opacity(selectedEpoch == nil || selectedEpoch?.id == epoch.id ? 1.0 : 0.45)
+                    )
+                    .cornerRadius(3)
+                }
+                if let sel = selectedEpoch {
+                    RuleMark(x: .value("Auswahl", selectedSleepScrubDate ?? sel.timestamp))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                }
+            }
+            .chartYScale(domain: ["Wach", "REM", "Leicht", "Tief"])
+            .chartYAxis {
+                AxisMarks(position: .leading)
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    let frame = geometry[proxy.plotAreaFrame]
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            LongPressGesture(minimumDuration: 0.18)
+                                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                                .onChanged { value in
+                                    switch value {
+                                    case .second(true, nil):
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    case .second(true, let drag?):
+                                        selectSleepEpoch(at: drag.location, frame: frame, proxy: proxy, epochs: knownEpochs)
+                                    default:
+                                        break
+                                    }
+                                }
+                        )
+                        .simultaneousGesture(
+                            SpatialTapGesture()
+                                .onEnded { tap in
+                                    selectSleepEpoch(at: tap.location, frame: frame, proxy: proxy, epochs: knownEpochs)
+                                }
+                        )
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 12, coordinateSpace: .local)
+                                .onChanged { drag in
+                                    guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                                    selectSleepEpoch(at: drag.location, frame: frame, proxy: proxy, epochs: knownEpochs)
+                                }
+                        )
+                }
+            }
+            .frame(height: 160)
         }
     }
 
@@ -738,27 +855,138 @@ struct OuraRecoveryHubView: View {
 
                 if !buckets.isEmpty {
                     Divider()
-                    Text("Tagesverlauf (MET / Stunde)")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-
-                    Chart(buckets) { bucket in
-                        BarMark(
-                            x: .value("Stunde", bucket.hour),
-                            y: .value("MET", bucket.averageMET)
-                        )
-                        .foregroundStyle(bucket.averageMET >= 3.0 ? Color.orange : (bucket.averageMET >= 2.0 ? Color.green : Color.blue.opacity(0.6)))
-                        .cornerRadius(3)
-                    }
-                    .chartXScale(domain: 0...23)
-                    .chartYAxis {
-                        AxisMarks(position: .leading)
-                    }
-                    .frame(height: 140)
+                    hourlyMETSection(buckets: buckets)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .strongCard()
+        }
+    }
+
+    @ViewBuilder
+    private func hourlyMETSection(buckets: [HourlyActivityBucket]) -> some View {
+        let bucketsByHour = Dictionary(uniqueKeysWithValues: buckets.map { ($0.hour, $0) })
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Tagesverlauf (MET / Stunde)")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Spacer()
+                if selectedActivityHour == nil {
+                    Text("Gedrückt halten & wischen")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if let hour = selectedActivityHour {
+                let bucket = bucketsByHour[hour]
+                let accent = bucket.map { metBarColor($0.averageMET) } ?? Color.secondary
+                Button {
+                    selectedActivityHour = nil
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 8, height: 8)
+                        Text(Self.activityHourLabel(hour: hour, bucket: bucket))
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .opacity(0.7)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(accent.opacity(0.14))
+                    .foregroundColor(accent)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            let maxMET = max(4.0, ceil((buckets.map(\.averageMET).max() ?? 3.0) + 0.5))
+            Chart {
+                RuleMark(y: .value("Moderat", 3.0))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary.opacity(0.35))
+
+                ForEach(buckets) { bucket in
+                    RectangleMark(
+                        xStart: .value("Von", Double(bucket.hour) + 0.12),
+                        xEnd: .value("Bis", Double(bucket.hour) + 0.88),
+                        yStart: .value("Basis", 0.0),
+                        yEnd: .value("MET", bucket.averageMET)
+                    )
+                    .foregroundStyle(
+                        metBarColor(bucket.averageMET)
+                            .opacity(selectedActivityHour == nil || selectedActivityHour == bucket.hour ? 1.0 : 0.4)
+                    )
+                    .cornerRadius(3)
+                }
+
+                if let hour = selectedActivityHour {
+                    RuleMark(x: .value("Auswahl", Double(hour) + 0.5))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                }
+            }
+            .chartXScale(domain: 0.0...24.0)
+            .chartYScale(domain: 0.0...maxMET)
+            .chartXAxis {
+                AxisMarks(values: [0.0, 6.0, 12.0, 18.0, 24.0]) { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let h = value.as(Double.self) {
+                            Text(String(format: "%02.0f", h))
+                                .font(.caption2)
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading)
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    let frame = geometry[proxy.plotAreaFrame]
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            LongPressGesture(minimumDuration: 0.18)
+                                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                                .onChanged { value in
+                                    switch value {
+                                    case .second(true, nil):
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    case .second(true, let drag?):
+                                        selectActivityHour(at: drag.location, frame: frame, proxy: proxy)
+                                    default:
+                                        break
+                                    }
+                                }
+                        )
+                        .simultaneousGesture(
+                            SpatialTapGesture()
+                                .onEnded { tap in
+                                    selectActivityHour(at: tap.location, frame: frame, proxy: proxy)
+                                }
+                        )
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 12, coordinateSpace: .local)
+                                .onChanged { drag in
+                                    guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                                    selectActivityHour(at: drag.location, frame: frame, proxy: proxy)
+                                }
+                        )
+                }
+            }
+            .frame(height: 150)
         }
     }
 
@@ -950,6 +1178,46 @@ struct OuraRecoveryHubView: View {
         }
     }
 
+    private func metBarColor(_ averageMET: Double) -> Color {
+        if averageMET >= 3.0 { return .orange }
+        if averageMET >= 2.0 { return .green }
+        return Color.blue.opacity(0.6)
+    }
+
+    private func selectSleepEpoch(at location: CGPoint, frame: CGRect, proxy: ChartProxy, epochs: [SleepEpoch]) {
+        guard frame.width > 0, !epochs.isEmpty else { return }
+        let clampedX = min(max(0, location.x - frame.minX), frame.width)
+        guard let date = proxy.value(atX: clampedX, as: Date.self),
+              let matched = epochAt(date, in: epochs) else { return }
+        let clampedDate = min(max(date, matched.timestamp), matched.endTimestamp)
+        selectedSleepScrubDate = clampedDate
+        if selectedSleepEpochId != matched.id {
+            selectedSleepEpochId = matched.id
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
+    private func epochAt(_ date: Date, in epochs: [SleepEpoch]) -> SleepEpoch? {
+        if let containing = epochs.first(where: { date >= $0.timestamp && date <= $0.endTimestamp }) {
+            return containing
+        }
+        return epochs.min(by: { lhs, rhs in
+            let lhsMid = lhs.timestamp.addingTimeInterval(Double(lhs.durationSeconds) / 2.0)
+            let rhsMid = rhs.timestamp.addingTimeInterval(Double(rhs.durationSeconds) / 2.0)
+            return abs(lhsMid.timeIntervalSince(date)) < abs(rhsMid.timeIntervalSince(date))
+        })
+    }
+
+    private func selectActivityHour(at location: CGPoint, frame: CGRect, proxy: ChartProxy) {
+        guard frame.width > 0 else { return }
+        let clampedX = min(max(0, location.x - frame.minX), frame.width)
+        guard let rawHour = proxy.value(atX: clampedX, as: Double.self) else { return }
+        let hour = min(23, max(0, Int(floor(rawHour))))
+        guard selectedActivityHour != hour else { return }
+        selectedActivityHour = hour
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
     private func handleImportResult(_ result: Result<[URL], Error>) {
         importError = nil
         importFeedback = nil
@@ -965,6 +1233,28 @@ struct OuraRecoveryHubView: View {
         case .failure(let error):
             importError = error.localizedDescription
         }
+    }
+
+    private static func epochDurationText(_ seconds: Int) -> String {
+        if seconds < 60 {
+            return "\(max(1, seconds)) Sek."
+        }
+        let mins = max(1, Int((Double(seconds) / 60.0).rounded()))
+        return DurationLabel.minutes(mins)
+    }
+
+    private static func activityHourLabel(hour: Int, bucket: HourlyActivityBucket?) -> String {
+        let nextHour = (hour + 1) % 24
+        let range = String(format: "%02d:00–%02d:00", hour, nextHour)
+        guard let bucket else {
+            return "\(range) · Keine Daten"
+        }
+        let met = String(format: "%.1f", bucket.averageMET).replacingOccurrences(of: ".", with: ",")
+        let mins = Int(bucket.activeMinutes.rounded())
+        if mins > 0 {
+            return "\(range) · Ø \(met) MET · \(mins) akt. Min."
+        }
+        return "\(range) · Ø \(met) MET"
     }
 
     private static func clockTime(_ date: Date) -> String {
