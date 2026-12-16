@@ -193,7 +193,7 @@ final class OuraIntegrationTests: XCTestCase {
         XCTAssertEqual(summary.sessionsThisWeek, 0)
     }
 
-    func testOuraRingCoreUsesFormulaSpecV141() {
-        XCTAssertEqual(MetricsSpecEngine.algorithmVersion, "spec-v1.4.1")
+    func testOuraRingCoreUsesFormulaSpecV142() {
+        XCTAssertEqual(MetricsSpecEngine.algorithmVersion, "spec-v1.4.2")
     }
 }

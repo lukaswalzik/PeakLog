@@ -123,7 +123,7 @@ enum OuraWalkOverlapFilter {
     }
 }
 
-/// Central PeakLog coordinator wrapping `OuraRingCore` (100% local BLE sync, Formula Spec v1.4.1,
+/// Central PeakLog coordinator wrapping `OuraRingCore` (100% local BLE sync, Formula Spec v1.4.2,
 /// `.obcbin` / JSON backup migration, battery-friendly foreground cooldown sync, cross-source HealthKit guard,
 /// and AAD walk proposals with PeakLog workout overlap suppression).
 final class OuraRingManager: ObservableObject {

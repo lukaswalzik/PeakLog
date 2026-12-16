@@ -678,6 +678,41 @@ struct OuraRecoveryHubView: View {
                     Divider()
                     hypnogramSection(knownEpochs: knownEpochs)
                 }
+
+                if !eval.naps.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sun.haze.fill")
+                                .font(.caption)
+                                .foregroundColor(.indigo)
+                            Text(eval.naps.count == 1 ? "Mittagsschlaf / Nickerchen" : "Nickerchen (\(eval.naps.count))")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                        }
+                        ForEach(eval.naps) { nap in
+                            HStack {
+                                Text("\(Self.clockTime(nap.start)) – \(Self.clockTime(nap.end))")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .monospacedDigit()
+                                Spacer()
+                                Text("\(DurationLabel.minutes(nap.sleepMinutes)) Schlaf")
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.indigo)
+                                    .monospacedDigit()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.indigo.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        Text("Separat vom Nachtschlaf gewertet (verfälscht weder Schlaf- noch Readiness-Baseline).")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .strongCard()
