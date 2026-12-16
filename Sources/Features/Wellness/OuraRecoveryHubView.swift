@@ -35,6 +35,7 @@ struct OuraRecoveryHubView: View {
     @State private var selectedSleepEpochId: UUID? = nil
     @State private var selectedSleepScrubDate: Date? = nil
     @State private var selectedActivityHour: Int? = nil
+    @State private var selectedDailyHR: SegmentedHeartRatePoint? = nil
     @State private var showSuppressedProposals: Bool = false
     @State private var isShowingSettings: Bool = false
     @State private var isShowingQuickImporter: Bool = false
@@ -131,11 +132,13 @@ struct OuraRecoveryHubView: View {
             selectedSleepEpochId = nil
             selectedSleepScrubDate = nil
             selectedActivityHour = nil
+            selectedDailyHR = nil
         }
         .onChange(of: selectedTab) { _ in
             selectedSleepEpochId = nil
             selectedSleepScrubDate = nil
             selectedActivityHour = nil
+            selectedDailyHR = nil
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -590,6 +593,8 @@ struct OuraRecoveryHubView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .strongCard()
 
+            dailyHeartRateCard(eval)
+
             // Quick link to manual soreness / check-in log
             NavigationLink {
                 ReadinessView()
@@ -615,6 +620,189 @@ struct OuraRecoveryHubView: View {
                 .strongCard(padding: 12)
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func dailyHeartRateCard(_ eval: NightEvaluation) -> some View {
+        let s = eval.summary
+        let dayStart = Calendar.current.startOfDay(for: s.date)
+        let isToday = Calendar.current.isDateInToday(s.date)
+        let rawPoints = s.dailyHeartRateSeries(
+            includingLive: isToday ? ouraRingManager.healthStore.liveHeartRateHistory : []
+        )
+        let series = rawPoints.segmentedByGap(maxGapSeconds: 30 * 60)
+        let bpms = rawPoints.map(\.bpm)
+        let minBPM = bpms.min()
+        let maxBPM = bpms.max()
+        let avgBPM = bpms.isEmpty ? nil : Int((Double(bpms.reduce(0, +)) / Double(bpms.count)).rounded())
+        let yLow = max(35, (((minBPM ?? 50) / 10) * 10) - 10)
+        let yHigh = max(yLow + 30, ((((maxBPM ?? 110) + 9) / 10) * 10) + 10)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label("Herzfrequenz (00:00 – 24:00)", systemImage: "heart.fill")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+                Spacer()
+                if selectedDailyHR == nil && !series.isEmpty {
+                    Text("Gedrückt halten & wischen")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if let sel = selectedDailyHR {
+                Button {
+                    selectedDailyHR = nil
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 8, height: 8)
+                        Text("\(Self.clockTime(sel.timestamp)) Uhr · \(sel.bpm) bpm")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .opacity(0.7)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.red.opacity(0.14))
+                    .foregroundColor(.red)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            } else if let lo = minBPM, let avg = avgBPM, let hi = maxBPM {
+                HStack(spacing: 12) {
+                    Text("Min \(lo)")
+                    Text("Ø \(avg)")
+                    Text("Max \(hi) bpm")
+                }
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundColor(.secondary)
+            }
+
+            if series.isEmpty {
+                Text("Für diesen Tag liegen noch keine Pulsdaten vor.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.vertical, 12)
+            } else {
+                Chart {
+                    ForEach(series) { pt in
+                        let hrX = pt.timestamp.timeIntervalSince(dayStart) / 3600.0
+                        if !pt.isIsolated {
+                            LineMark(
+                                x: .value("Stunde", hrX),
+                                y: .value("BPM", pt.bpm),
+                                series: .value("Segment", "s\(pt.segmentId)")
+                            )
+                            .foregroundStyle(Color.red.opacity(0.9))
+                            .lineStyle(StrokeStyle(lineWidth: 2))
+                            .interpolationMethod(.monotone)
+                        } else {
+                            PointMark(
+                                x: .value("Stunde", hrX),
+                                y: .value("BPM", pt.bpm)
+                            )
+                            .foregroundStyle(Color.red.opacity(0.9))
+                            .symbolSize(24)
+                        }
+                    }
+
+                    if let sel = selectedDailyHR {
+                        let selX = sel.timestamp.timeIntervalSince(dayStart) / 3600.0
+                        RuleMark(x: .value("Auswahl", selX))
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                            .foregroundStyle(Color.primary.opacity(0.75))
+                        PointMark(
+                            x: .value("Auswahl", selX),
+                            y: .value("BPM", sel.bpm)
+                        )
+                        .foregroundStyle(Color.red)
+                        .symbolSize(52)
+                    }
+                }
+                .chartXScale(domain: 0.0...24.0)
+                .chartYScale(domain: yLow...yHigh)
+                .chartXAxis {
+                    AxisMarks(values: [0.0, 6.0, 12.0, 18.0, 24.0]) { value in
+                        AxisGridLine()
+                        AxisValueLabel {
+                            if let h = value.as(Double.self) {
+                                Text(String(format: "%02.0f", h))
+                                    .font(.caption2)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading)
+                }
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        let frame = geometry[proxy.plotAreaFrame]
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .gesture(
+                                LongPressGesture(minimumDuration: 0.18)
+                                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                                    .onChanged { value in
+                                        switch value {
+                                        case .second(true, nil):
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        case .second(true, let drag?):
+                                            selectDailyHR(at: drag.location, frame: frame, proxy: proxy, dayStart: dayStart, series: series)
+                                        default:
+                                            break
+                                        }
+                                    }
+                            )
+                            .simultaneousGesture(
+                                SpatialTapGesture()
+                                    .onEnded { tap in
+                                        selectDailyHR(at: tap.location, frame: frame, proxy: proxy, dayStart: dayStart, series: series)
+                                    }
+                            )
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 12, coordinateSpace: .local)
+                                    .onChanged { drag in
+                                        guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                                        selectDailyHR(at: drag.location, frame: frame, proxy: proxy, dayStart: dayStart, series: series)
+                                    }
+                            )
+                    }
+                }
+                .frame(height: 165)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .strongCard()
+    }
+
+    private func selectDailyHR(
+        at location: CGPoint,
+        frame: CGRect,
+        proxy: ChartProxy,
+        dayStart: Date,
+        series: [SegmentedHeartRatePoint]
+    ) {
+        guard frame.width > 0, !series.isEmpty else { return }
+        let clampedX = min(max(0, location.x - frame.minX), frame.width)
+        guard let hourVal = proxy.value(atX: clampedX, as: Double.self) else { return }
+        let targetDate = dayStart.addingTimeInterval(min(24.0, max(0.0, hourVal)) * 3600.0)
+        guard let nearest = series.min(by: {
+            abs($0.timestamp.timeIntervalSince(targetDate)) < abs($1.timestamp.timeIntervalSince(targetDate))
+        }) else { return }
+        if selectedDailyHR?.id != nearest.id {
+            selectedDailyHR = nearest
+            UISelectionFeedbackGenerator().selectionChanged()
         }
     }
 
