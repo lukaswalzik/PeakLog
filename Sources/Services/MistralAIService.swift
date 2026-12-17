@@ -3,6 +3,7 @@ import Security
 import UIKit
 
 enum MistralModel: String, CaseIterable, Identifiable, Codable {
+    case flash5 = "mistral-5-flash"
     case smallLatest = "mistral-small-latest"
     case largeLatest = "mistral-large-latest"
 
@@ -10,6 +11,7 @@ enum MistralModel: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
+        case .flash5: return "Mistral 5 Flash (Neu · Reasoning & Vision)"
         case .smallLatest: return "Mistral Small 4 (Schnell & Vision)"
         case .largeLatest: return "Mistral Large 4 (Top Analyse & Vision)"
         }
@@ -17,6 +19,7 @@ enum MistralModel: String, CaseIterable, Identifiable, Codable {
 
     var shortSubtitle: String {
         switch self {
+        case .flash5: return "Neues 5.0 MoE-Modell mit starkem Reasoning, Vision & 1M Kontext (sehr günstig)"
         case .smallLatest: return "Sehr schnell & günstig – ideal für Foto-/Text-Scanner"
         case .largeLatest: return "Maximale Qualität für Coaching & komplexe Bilder"
         }
@@ -159,8 +162,8 @@ final class MistralAIService: ObservableObject {
 
     private init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 45
-        config.timeoutIntervalForResource = 60
+        config.timeoutIntervalForRequest = 90
+        config.timeoutIntervalForResource = 120
         self.session = URLSession(configuration: config)
 
         self.apiKey = Self.loadAPIKey()
@@ -712,7 +715,7 @@ final class MistralAIService: ObservableObject {
         return text
     }
 
-    /// Supports both classic String `message.content` and Mistral Large 4 / Small 4 chunked reasoning arrays
+    /// Supports both classic String `message.content` and Mistral 5 Flash / Large 4 / Small 4 chunked reasoning arrays
     /// (`[{"type": "thinking", ...}, {"type": "text", "text": "..."}]`).
     private func extractAssistantText(from data: Data) throws -> String {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
