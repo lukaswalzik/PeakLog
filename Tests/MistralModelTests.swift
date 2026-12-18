@@ -17,4 +17,29 @@ final class MistralModelTests: XCTestCase {
             XCTAssertFalse(model.shortSubtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
+
+    func testMistral5FlashOmitsTemperatureFromChatCompletionBody() {
+        let body = MistralAIService.makeChatCompletionBody(
+            model: MistralModel.flash5.rawValue,
+            messages: [],
+            expectJSON: false,
+            temperature: 0.2
+        )
+
+        XCTAssertEqual(body["model"] as? String, "mistral-5-flash")
+        XCTAssertNil(body["temperature"])
+    }
+
+    func testOtherMistralModelsKeepTemperatureInChatCompletionBody() {
+        for model in [MistralModel.smallLatest, .largeLatest] {
+            let body = MistralAIService.makeChatCompletionBody(
+                model: model.rawValue,
+                messages: [],
+                expectJSON: false,
+                temperature: 0.4
+            )
+
+            XCTAssertEqual(body["temperature"] as? Double, 0.4)
+        }
+    }
 }

@@ -674,6 +674,25 @@ final class MistralAIService: ObservableObject {
 
     // MARK: - HTTP Core
 
+    static func makeChatCompletionBody(
+        model: String,
+        messages: [[String: Any]],
+        expectJSON: Bool,
+        temperature: Double
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "model": model,
+            "messages": messages
+        ]
+        if model != MistralModel.flash5.rawValue {
+            body["temperature"] = temperature
+        }
+        if expectJSON {
+            body["response_format"] = ["type": "json_object"]
+        }
+        return body
+    }
+
     private func sendChatCompletion(
         model: String,
         messages: [[String: Any]],
@@ -688,14 +707,12 @@ final class MistralAIService: ObservableObject {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        var body: [String: Any] = [
-            "model": model,
-            "messages": messages,
-            "temperature": temperature
-        ]
-        if expectJSON {
-            body["response_format"] = ["type": "json_object"]
-        }
+        let body = Self.makeChatCompletionBody(
+            model: model,
+            messages: messages,
+            expectJSON: expectJSON,
+            temperature: temperature
+        )
 
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 

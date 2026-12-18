@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Database-GRDB%20%2F%20SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite GRDB" />
   <img src="https://img.shields.io/badge/IPA-TrollStore%20%26%20Sideload-5856D6?style=for-the-badge" alt="TrollStore & Sideload IPA" />
   <a href="https://github.com/lukaswalzik/PeakLog/actions/workflows/build-ipa.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/lukaswalzik/PeakLog/build-ipa.yml?branch=main&style=for-the-badge&label=IPA%20Build" alt="IPA Build Status" />
+    <img src="https://img.shields.io/github/actions/workflow/status/lukaswalzik/PeakLog/build-ipa.yml?branch=main&style=for-the-badge&label=Tests" alt="Unit Test Status" />
   </a>
 </p>
 
@@ -36,7 +36,7 @@
 - Im Training übernimmt ein Tipp auf „Vorher“ Gewicht und Wiederholungen. Im Übungsmenü lassen sich die offenen Arbeitssätze gemeinsam ausfüllen.
 - Antippen oder horizontales Ziehen zeigt die Einzelwerte für Kraft, Gewicht, Workout-Puls und Oura-Trends.
 - Gewichtseinträge und Cardio-Pläne haben einen direkten Bearbeiten-Button. Menüs öffnen Dialoge unter iOS 16.5 zeitversetzt.
-- Der Testplan StrongTracker prüft SQLite-Migrationen, Trainingsberechnungen, Backups, Strong-CSV und kombinierte Workouts in einer In-Memory-Datenbank. GitHub Actions führt ihn vor dem TrollStore-Build aus.
+- Der Testplan StrongTracker prüft SQLite-Migrationen, Trainingsberechnungen, Backups, Strong-CSV und kombinierte Workouts in einer In-Memory-Datenbank. GitHub Actions führt ihn bei jedem Push aus.
 
 ## Vorschau
 
@@ -132,15 +132,12 @@
 
 ## Installation (TrollStore & Standard-Sideloading)
 
-### Option 1: Vorgefertigte `.ipa` aus GitHub Actions
+### Option 1: `.ipa` manuell mit Codemagic bauen
 
-1. Öffne **[Actions → Build Unsigned IPA](https://github.com/lukaswalzik/PeakLog/actions/workflows/build-ipa.yml)** und wähle den letzten grünen Lauf.
-2. Lade das passende Artifact herunter und entpacke die `.zip`-Datei:
-
-| Artifact | Gedacht für | HealthKit & Background HR | Dynamic Island & Widgets | Kostenlose Apple-ID |
-| :--- | :--- | :---: | :---: | :---: |
-| **`PeakLog-ipa`** | **TrollStore** / bezahlter Apple Developer Account | ✅ | ✅ | ❌ |
-| **`PeakLog-Sideload-ipa`** | **Sideloadly / SideStore / AltStore** *(iOS 16–26+)* | ❌ *(entfernt für Free-ID)* | ❌ *(PlugIns entfernt)* | ✅ |
+1. Öffne dein PeakLog-Projekt in Codemagic und wähle `main`.
+2. Lege unter **Environment variables** die geheime Gruppe **`github_credentials`** mit **`OURA_RING_CORE_TOKEN`** an. Der Fine-Grained PAT benötigt `Contents: Read` auf `lukaswalzik/OuraBLEConsole`.
+3. Scanne die vorhandene `codemagic.yaml` und starte manuell den Workflow **PeakLog TrollStore IPA**.
+4. Lade nach dem erfolgreichen Lauf **`PeakLog.ipa`** aus den Artifacts herunter. Das ad-hoc-signierte IPA enthält HealthKit, Background HR, Dynamic Island und Widgets und ist für **TrollStore** gedacht.
 
 > [!IMPORTANT]
 > **Updates unter TrollStore:** Die feste Bundle-ID `com.local.strongtracker` bleibt bei jedem Release unverändert. Beim Drüberinstallieren bleiben deine lokale SQLite-Datenbank, Fotos, Routinen und Einstellungen vollständig erhalten.
@@ -184,7 +181,7 @@ printf "132" | nc -u -w1 127.0.0.1 49153
 - **Diagramme & Sicherheit:** Swift Charts, `CryptoKit` (OAuth2 PKCE `S256`), Keychain-Speicherung
 - **Persistenz:** [GRDB.swift](https://github.com/groue/GRDB.swift) (SQLite mit versionierten Migrationen `v1`–`v17`)
 - **Projektverwaltung:** [XcodeGen](https://github.com/yonaskolb/XcodeGen) ([`project.yml`](project.yml)) – keine eingecheckten `.xcodeproj`-Dateien
-- **CI/CD:** GitHub Actions ([`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml)) erzeugt bei jedem Push auf `main` automatisch **`PeakLog-ipa`** und **`PeakLog-Sideload-ipa`**
+- **CI/CD:** GitHub Actions ([`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml)) führt die Unit-Tests aus. [`codemagic.yaml`](codemagic.yaml) erzeugt das TrollStore-IPA nur bei manuell gestartetem Workflow.
 
 ```text
 Sources/
