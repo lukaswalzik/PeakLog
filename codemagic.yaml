@@ -1,0 +1,92 @@
+workflows:
+  peaklog-trollstore:
+    name: PeakLog TrollStore IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - github_credentials
+      vars:
+        XCODE_PROJECT: StrongTracker.xcodeproj
+        XCODE_SCHEME: StrongTracker
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Configure private Swift package access
+        script: |
+          set -euo pipefail
+          if [ -z "${OURA_RING_CORE_TOKEN:-}" ]; then
+            echo "Missing OURA_RING_CORE_TOKEN in the github_credentials environment variable group."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${OURA_RING_CORE_TOKEN}@github.com/lukaswalzik/OuraBLEConsole.git".insteadOf "https://github.com/lukaswalzik/OuraBLEConsole.git"
+      - name: Install XcodeGen
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+      - name: Generate Xcode project
+        script: |
+          set -euo pipefail
+          xcodegen generate
+      - name: Run unit tests
+        script: |
+          set -euo pipefail
+          device_id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted((key for key in devices if ".iOS-" in key),
+                            key=lambda key: tuple(map(int, key.split(".iOS-")[1].split("-"))), reverse=True)
+          print(next(d["udid"] for r in runtimes for d in devices[r] if d["name"].startswith("iPhone")))
+          ')
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -testPlan "$XCODE_SCHEME" \
+            -destination "platform=iOS Simulator,id=$device_id" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-"
+      - name: Build unsigned Release app
+        script: |
+          set -euo pipefail
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Sign app for TrollStore
+        script: |
+          set -euo pipefail
+          codesign --force --sign - \
+            --entitlements Resources/LiveActivity.entitlements \
+            --timestamp=none \
+            build/Build/Products/Release-iphoneos/StrongTracker.app/PlugIns/StrongTrackerLiveActivity.appex
+          codesign --force --sign - \
+            --entitlements Resources/StrongTracker.entitlements \
+            --timestamp=none \
+            build/Build/Products/Release-iphoneos/StrongTracker.app
+      - name: Package IPA
+        script: |
+          set -euo pipefail
+          rm -rf Payload PeakLog.ipa
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/StrongTracker.app Payload/
+          zip -r PeakLog.ipa Payload
+          rm -rf Payload
+    artifacts:
+      - PeakLog.ipa
+      - /tmp/xcodebuild_logs/*.log
