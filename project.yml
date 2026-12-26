@@ -10,7 +10,7 @@ packages:
     from: 6.29.3
   OuraRingCore:
     url: https://github.com/lukaswalzik/OuraBLEConsole.git
-    from: 0.14.3
+    from: 0.14.4
 
 settings:
   base:

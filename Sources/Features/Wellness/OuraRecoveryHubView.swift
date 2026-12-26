@@ -176,7 +176,7 @@ struct OuraRecoveryHubView: View {
         }
         .fileImporter(
             isPresented: $isShowingQuickImporter,
-            allowedContentTypes: [.json, .data],
+            allowedContentTypes: [.json, .zip, .data],
             allowsMultipleSelection: false
         ) { result in
             handleImportResult(result)

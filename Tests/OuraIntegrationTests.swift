@@ -196,4 +196,156 @@ final class OuraIntegrationTests: XCTestCase {
     func testOuraRingCoreUsesFormulaSpecV142() {
         XCTAssertEqual(MetricsSpecEngine.algorithmVersion, "spec-v1.4.2")
     }
+
+    func testDiagnosticSevenDayZipExportAndImportViaOuraRingManager() throws {
+        let fm = FileManager.default
+        let dirA = fm.temporaryDirectory.appendingPathComponent("PeakLogDiagA_\(UUID().uuidString)", isDirectory: true)
+        let dirB = fm.temporaryDirectory.appendingPathComponent("PeakLogDiagB_\(UUID().uuidString)", isDirectory: true)
+        let suiteA = "test.peaklog.diagA.\(UUID().uuidString)"
+        let suiteB = "test.peaklog.diagB.\(UUID().uuidString)"
+        let defaultsA = UserDefaults(suiteName: suiteA)!
+        let defaultsB = UserDefaults(suiteName: suiteB)!
+        defer {
+            try? fm.removeItem(at: dirA)
+            try? fm.removeItem(at: dirB)
+            defaultsA.removePersistentDomain(forName: suiteA)
+            defaultsB.removePersistentDomain(forName: suiteB)
+        }
+
+        let managerA = OuraRingManager(storageDirectory: dirA, userDefaults: defaultsA, enableBLE: false)
+        let now = Date()
+        let oldUnix = UInt32(now.addingTimeInterval(-15 * 86400).timeIntervalSince1970)
+        let b0 = UInt8(oldUnix & 0xFF)
+        let b1 = UInt8((oldUnix >> 8) & 0xFF)
+        let b2 = UInt8((oldUnix >> 16) & 0xFF)
+        let b3 = UInt8((oldUnix >> 24) & 0xFF)
+        let anchorBody = String(format: "%02X %02X %02X %02X", b0, b1, b2, b3)
+        let baseDS: UInt32 = 1_000_000
+
+        let oldAnchor = RawOuraEvent(
+            receivedAt: now.addingTimeInterval(-15 * 86400),
+            ringTimestamp: baseDS,
+            tag: OuraEventDecoder.Tag.timeSync,
+            rawHex: "42 08 00 00 00 00 \(anchorBody)",
+            bodyHex: anchorBody,
+            ringId: "RING-PEAKLOG"
+        )
+        let oldEvent = RawOuraEvent(
+            receivedAt: now,
+            ringTimestamp: baseDS + 2 * 86400 * 10,
+            tag: 0x50,
+            rawHex: "50 08 00 00 00 00 11 00 00 00",
+            bodyHex: "11 00 00 00",
+            ringId: "RING-PEAKLOG"
+        )
+        let recentEvent = RawOuraEvent(
+            receivedAt: now,
+            ringTimestamp: baseDS + 14 * 86400 * 10,
+            tag: 0x50,
+            rawHex: "50 08 00 00 00 00 22 00 00 00",
+            bodyHex: "22 00 00 00",
+            ringId: "RING-PEAKLOG"
+        )
+
+        try managerA.healthStore.appendEvents([oldAnchor, oldEvent, recentEvent])
+        let zipURL = try XCTUnwrap(managerA.exportDiagnosticZip(days: 7))
+        defer { try? fm.removeItem(at: zipURL) }
+
+        let zipData = try Data(contentsOf: zipURL)
+        XCTAssertTrue(ZipArchive.isZipData(zipData))
+        let entries = try ZipArchive.extractEntries(from: zipData)
+        XCTAssertNotNil(entries["raw_events_7d.obcbin"])
+        XCTAssertNotNil(entries["metadata.json"])
+
+        let managerB = OuraRingManager(storageDirectory: dirB, userDefaults: defaultsB, enableBLE: false)
+        let summary = try managerB.importBackup(from: zipURL)
+        // Must contain oldAnchor (always retained) + recentEvent, while excluding 13-day-old oldEvent
+        XCTAssertEqual(summary.addedRawEvents, 2)
+        XCTAssertTrue(summary.importedBinaryFormat)
+        XCTAssertTrue(managerB.healthStore.rawEvents.contains(oldAnchor))
+        XCTAssertTrue(managerB.healthStore.rawEvents.contains(recentEvent))
+        XCTAssertFalse(managerB.healthStore.rawEvents.contains(oldEvent))
+    }
+
+    func testSharedAppGroupMigrationReconcilesPerAppPeripheralUUIDsAndReloads() throws {
+        let fm = FileManager.default
+        let groupDir = fm.temporaryDirectory.appendingPathComponent("PeakLogGroup_\(UUID().uuidString)", isDirectory: true)
+        let peakDir = fm.temporaryDirectory.appendingPathComponent("PeakLogLegacy_\(UUID().uuidString)", isDirectory: true)
+        let consoleDir = fm.temporaryDirectory.appendingPathComponent("ConsoleLegacy_\(UUID().uuidString)", isDirectory: true)
+        let sharedSuite = "test.peaklog.shared.\(UUID().uuidString)"
+        let peakSuite = "test.peaklog.legacyA.\(UUID().uuidString)"
+        let consoleSuite = "test.peaklog.legacyB.\(UUID().uuidString)"
+        let sharedDefaults = UserDefaults(suiteName: sharedSuite)!
+        let peakDefaults = UserDefaults(suiteName: peakSuite)!
+        let consoleDefaults = UserDefaults(suiteName: consoleSuite)!
+        defer {
+            try? fm.removeItem(at: groupDir)
+            try? fm.removeItem(at: peakDir)
+            try? fm.removeItem(at: consoleDir)
+            sharedDefaults.removePersistentDomain(forName: sharedSuite)
+            peakDefaults.removePersistentDomain(forName: peakSuite)
+            consoleDefaults.removePersistentDomain(forName: consoleSuite)
+        }
+        try fm.createDirectory(at: groupDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: peakDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: consoleDir, withIntermediateDirectories: true)
+
+        let now = Date(timeIntervalSince1970: 1_766_750_400)
+        let evPeak1 = RawOuraEvent(
+            receivedAt: now,
+            ringTimestamp: 2_000_000,
+            tag: 0x50,
+            rawHex: "50 08 00 00 00 00 AA 00 00 00",
+            bodyHex: "AA 00 00 00",
+            ringId: "UUID-PEAKLOG"
+        )
+        let evConsoleDup = RawOuraEvent(
+            receivedAt: now,
+            ringTimestamp: 2_000_000,
+            tag: 0x50,
+            rawHex: "50 08 00 00 00 00 AA 00 00 00",
+            bodyHex: "AA 00 00 00",
+            ringId: "UUID-CONSOLE"
+        )
+        let evConsoleUnique = RawOuraEvent(
+            receivedAt: now,
+            ringTimestamp: 1_999_000,
+            tag: 0x50,
+            rawHex: "50 08 00 00 00 00 BB 00 00 00",
+            bodyHex: "BB 00 00 00",
+            ringId: "UUID-CONSOLE"
+        )
+
+        try RawEventBinaryStore.encode([evPeak1]).write(to: peakDir.appendingPathComponent("raw_events.obcbin"))
+        try RawEventBinaryStore.encode([evConsoleDup, evConsoleUnique]).write(to: consoleDir.appendingPathComponent("raw_events.obcbin"))
+
+        let storagePeak = OuraSharedStorage.resolveAndMigrate(
+            legacyDirectory: peakDir,
+            legacyDefaults: peakDefaults,
+            customAppGroupContainerURL: groupDir,
+            customSharedDefaults: sharedDefaults
+        )
+        let storePeak = HealthStore(fileURL: storagePeak.rawEventsURL, syncDefaults: storagePeak.sharedDefaults, loadAsync: false)
+        XCTAssertEqual(storePeak.rawEvents.count, 1)
+
+        let storageConsole = OuraSharedStorage.resolveAndMigrate(
+            legacyDirectory: consoleDir,
+            legacyDefaults: consoleDefaults,
+            customAppGroupContainerURL: groupDir,
+            customSharedDefaults: sharedDefaults
+        )
+        let storeConsole = HealthStore(
+            fileURL: storageConsole.rawEventsURL,
+            syncDefaults: storageConsole.sharedDefaults,
+            loadAsync: false,
+            pendingLegacyMergeURL: storageConsole.pendingLegacyRawEventsURL,
+            onLegacyMerged: storageConsole.onLegacyRawEventsMerged
+        )
+        XCTAssertEqual(storeConsole.rawEvents.count, 2, "Duplicate packet under different per-app UUID must be deduplicated")
+        XCTAssertEqual(Set(storeConsole.rawEvents.compactMap(\.ringId)), ["UUID-PEAKLOG"])
+
+        // PeakLog foreground reload immediately picks up the merged event written by OuraBLEConsole
+        XCTAssertTrue(storePeak.reloadFromDiskIfChanged(loadAsync: false))
+        XCTAssertEqual(storePeak.rawEvents.count, 2)
+    }
 }

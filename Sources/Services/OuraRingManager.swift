@@ -136,9 +136,11 @@ final class OuraRingManager: ObservableObject {
     let profileStore: UserProfileStore
     let tagStore: TagStore
     let ringRegistry: RingRegistryStore
+    let sharedRingSyncStore: SharedRingSyncStore
     let healthStore: HealthStore
     let healthKitManager: HealthKitManager
     let bleManager: OuraBLEManager
+    let isSharedAppGroupActive: Bool
 
     // MARK: - Published PeakLog State
 
@@ -179,25 +181,46 @@ final class OuraRingManager: ObservableObject {
         }
         self.dismissedProposalIds = Set(userDefaults.stringArray(forKey: Self.dismissedAADDefaultsKey) ?? [])
 
-        let baseDir: URL = {
-            if let custom = storageDirectory { return custom }
+        let resolvedStorage: ResolvedOuraStorage
+        if let custom = storageDirectory {
+            try? FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
+            resolvedStorage = ResolvedOuraStorage(
+                directory: custom,
+                sharedDefaults: userDefaults,
+                isSharedAppGroup: false,
+                rawEventsURL: custom.appendingPathComponent("raw_events.obcbin"),
+                tagsURL: custom.appendingPathComponent("daily_tags.json"),
+                sharedRingSyncURL: custom.appendingPathComponent("shared_ring_sync.json"),
+                localRingsURL: custom.appendingPathComponent("known_rings.json"),
+                pendingLegacyRawEventsURL: nil,
+                onLegacyRawEventsMerged: nil
+            )
+        } else {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
-            return docs.appendingPathComponent("OuraRing", isDirectory: true)
-        }()
-        try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+            let legacyDir = docs.appendingPathComponent("OuraRing", isDirectory: true)
+            resolvedStorage = OuraSharedStorage.resolveAndMigrate(
+                legacyDirectory: legacyDir,
+                legacyDefaults: userDefaults
+            )
+        }
 
-        let profile = UserProfileStore(userDefaults: userDefaults)
-        let tags = TagStore(fileURL: baseDir.appendingPathComponent("daily_tags.json"), userDefaults: userDefaults)
-        let registry = RingRegistryStore(fileURL: baseDir.appendingPathComponent("known_rings.json"))
+        self.isSharedAppGroupActive = resolvedStorage.isSharedAppGroup
+        let sharedSync = SharedRingSyncStore(fileURL: resolvedStorage.sharedRingSyncURL)
+        let profile = UserProfileStore(userDefaults: resolvedStorage.sharedDefaults)
+        let tags = TagStore(fileURL: resolvedStorage.tagsURL, userDefaults: resolvedStorage.sharedDefaults)
+        let registry = RingRegistryStore(fileURL: resolvedStorage.localRingsURL)
         let store = HealthStore(
             sleepGoalMinutes: profile.sleepGoalMinutes,
             initialTagsByDay: tags.entriesByDay.mapValues(\.tags),
             activityProfile: profile.activityScoreProfile,
-            fileURL: baseDir.appendingPathComponent("raw_events.obcbin"),
-            syncDefaults: userDefaults,
-            loadAsync: enableBLE
+            fileURL: resolvedStorage.rawEventsURL,
+            syncDefaults: resolvedStorage.sharedDefaults,
+            loadAsync: enableBLE,
+            pendingLegacyMergeURL: resolvedStorage.pendingLegacyRawEventsURL,
+            onLegacyMerged: resolvedStorage.onLegacyRawEventsMerged
         )
+        // HealthKit export toggles stay per-app so PeakLog and OuraBLEConsole never accidentally both export.
         let hk = HealthKitManager(userDefaults: userDefaults)
         // PeakLog uses NO background BLE (battery-first): no restoreIdentifier, no blind auto-connect on power-on,
         // and power-saver auto-disconnect after 1.5s enabled by default.
@@ -209,12 +232,15 @@ final class OuraRingManager: ObservableObject {
             notificationManager: nil,
             restoreIdentifier: nil,
             autoConnectOnPowerOn: false,
-            defaultPowerSaverDisconnect: true
+            defaultPowerSaverDisconnect: true,
+            sharedDefaults: resolvedStorage.sharedDefaults,
+            sharedRingSyncStore: sharedSync
         )
 
         self.profileStore = profile
         self.tagStore = tags
         self.ringRegistry = registry
+        self.sharedRingSyncStore = sharedSync
         self.healthStore = store
         self.healthKitManager = hk
         self.bleManager = ble
@@ -351,8 +377,22 @@ final class OuraRingManager: ObservableObject {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.refreshFromSharedStorage()
                 self?.triggerAutoSyncIfNeeded()
             }
+        }
+    }
+
+    /// Reloads raw events, sync timestamps, confirmed bedtimes, tags, and ring cursors written by `OuraBLEConsole`
+    /// when both apps share the same TrollStore App Group container.
+    func refreshFromSharedStorage() {
+        bleManager.refreshFromSharedStorage()
+        if tagStore.reloadFromDiskIfChanged() {
+            healthStore.updateTags(from: tagStore.entriesByDay)
+        }
+        if healthStore.reloadFromDiskIfChanged() {
+            mirrorEvaluationsToReadinessLogs()
+            recomputeWalkProposals()
         }
     }
 
@@ -564,6 +604,27 @@ final class OuraRingManager: ObservableObject {
         recomputeWalkProposals()
         lastImportMessage = summary.formattedMessage
         return summary
+    }
+
+    func exportDiagnosticZip(days: Int = 7) -> URL? {
+        LocalBackupManager.exportDiagnosticZip(
+            healthStore: healthStore,
+            tagStore: tagStore,
+            ringRegistry: ringRegistry,
+            profileStore: profileStore,
+            days: days,
+            sharedAppGroupActive: isSharedAppGroupActive
+        )
+    }
+
+    func exportCompactBackupZip() -> URL? {
+        LocalBackupManager.exportCompactBackupZip(
+            healthStore: healthStore,
+            tagStore: tagStore,
+            ringRegistry: ringRegistry,
+            profileStore: profileStore,
+            sharedAppGroupActive: isSharedAppGroupActive
+        )
     }
 
     func exportBackupJSON() -> URL? {

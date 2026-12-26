@@ -31,8 +31,9 @@ private struct OuraRingSettingsContent: View {
     @State private var isShowingImporter: Bool = false
     @State private var importFeedback: String? = nil
     @State private var importError: String? = nil
+    @State private var exportedDiagnosticZipURL: URL? = nil
+    @State private var exportedCompactZipURL: URL? = nil
     @State private var exportedJSONURL: URL? = nil
-    @State private var exportedBinaryURL: URL? = nil
     @State private var showResetCursorConfirm: Bool = false
     @State private var ringToResetCursor: KnownRingProfile? = nil
     @State private var showBLELog: Bool = false
@@ -71,7 +72,7 @@ private struct OuraRingSettingsContent: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(
             isPresented: $isShowingImporter,
-            allowedContentTypes: [.json, .data],
+            allowedContentTypes: [.json, .zip, .data],
             allowsMultipleSelection: false
         ) { result in
             importFeedback = nil
@@ -95,10 +96,7 @@ private struct OuraRingSettingsContent: View {
             presenting: ringToResetCursor
         ) { ring in
             Button("Zurücksetzen", role: .destructive) {
-                registry.resetSyncCursor(for: ring.id)
-                if ble.connectedRingId == ring.id {
-                    ble.resetSyncCursor()
-                }
+                ble.resetSyncCursor(for: ring)
             }
             Button("Abbrechen", role: .cancel) {}
         } message: { ring in
@@ -318,8 +316,15 @@ private struct OuraRingSettingsContent: View {
     private var syncBehaviorSection: some View {
         Section(
             header: Text("Sync & Akku-Schonmodus"),
-            footer: Text("Im Akku-Schonmodus trennt PeakLog die BLE-Verbindung 1,5 Sekunden nach jedem Sync automatisch. Auto-Sync startet maximal alle 30 Minuten beim Öffnen der App.")
+            footer: Text("Im Akku-Schonmodus trennt PeakLog die BLE-Verbindung 1,5 Sekunden nach jedem Sync automatisch. Auto-Sync startet maximal alle 30 Minuten beim Öffnen der App. Bei aktivem geteiltem Speicher reicht 1× Synchronisieren für PeakLog und OuraBLEConsole gemeinsam.")
         ) {
+            HStack {
+                Text("Geteilter Speicher (OuraBLEConsole)")
+                Spacer()
+                Text(ouraRingManager.isSharedAppGroupActive ? "Aktiv (App Group)" : "Lokal (Fallback)")
+                    .font(.subheadline)
+                    .foregroundColor(ouraRingManager.isSharedAppGroupActive ? .green : .secondary)
+            }
             Toggle("Auto-Sync beim App-Start (30 Min.)", isOn: $ouraRingManager.autoSyncOnLaunchEnabled)
             Toggle("Akku-Schonmodus (Auto-Disconnect)", isOn: $ble.powerSaverDisconnectAfterSync)
         }
@@ -329,41 +334,69 @@ private struct OuraRingSettingsContent: View {
 
     private var backupMigrationSection: some View {
         Section(
-            header: Text("Datenübernahme & Oura-Backup"),
-            footer: Text("Gespeichert: \(healthStore.rawEvents.count) Roh-Events (\(ByteCountFormatter.string(fromByteCount: healthStore.rawEventsFileSizeBytes, countStyle: .file))) · \(healthStore.dailySummaries.count) Tage. Unterstützt OuraBLEConsole JSON-Backups und direkte .obcbin-Dateien.")
+            header: Text("Datenübernahme & Analyse-Export"),
+            footer: Text("Gespeichert: \(healthStore.rawEvents.count) Roh-Events (\(ByteCountFormatter.string(fromByteCount: healthStore.rawEventsFileSizeBytes, countStyle: .file))) · \(healthStore.dailySummaries.count) Tage. Der 7-Tage-Diagnose-Export (~2–3 MB) enthält alle Rohdaten der letzten 7 Tage inkl. Zeit-Ankern fertig als .zip. Unterstützt .zip, .obcbin und JSON beim Import.")
         ) {
+            Button {
+                exportedDiagnosticZipURL = ouraRingManager.exportDiagnosticZip(days: 7)
+            } label: {
+                Label("Diagnose-Export vorbereiten (Letzte 7 Tage, .zip)", systemImage: "stethoscope")
+            }
+
+            if let diagURL = exportedDiagnosticZipURL {
+                ShareLink(item: diagURL) {
+                    Label(
+                        "7-Tage-Diagnose teilen (\(formattedFileSize(for: diagURL)))",
+                        systemImage: "square.and.arrow.up"
+                    )
+                    .foregroundColor(.green)
+                }
+            }
+
+            Button {
+                exportedCompactZipURL = ouraRingManager.exportCompactBackupZip()
+            } label: {
+                Label("Kompaktes Voll-Backup vorbereiten (.zip)", systemImage: "archivebox.fill")
+            }
+
+            if let zipURL = exportedCompactZipURL {
+                ShareLink(item: zipURL) {
+                    Label(
+                        "Voll-Backup teilen (\(formattedFileSize(for: zipURL)))",
+                        systemImage: "square.and.arrow.up"
+                    )
+                    .foregroundColor(.green)
+                }
+            }
+
             Button {
                 isShowingImporter = true
             } label: {
-                Label("OuraBLEConsole Backup / .obcbin importieren", systemImage: "square.and.arrow.down")
+                Label("Oura Backup importieren (.zip / .obcbin / .json)", systemImage: "square.and.arrow.down")
             }
 
             Button {
                 exportedJSONURL = ouraRingManager.exportBackupJSON()
             } label: {
-                Label("Oura JSON-Backup vorbereiten", systemImage: "doc.badge.arrow.up")
+                Label("Legacy JSON-Backup vorbereiten", systemImage: "doc.badge.arrow.up")
             }
 
             if let jsonURL = exportedJSONURL {
                 ShareLink(item: jsonURL) {
-                    Label("JSON-Backup teilen (\(jsonURL.lastPathComponent))", systemImage: "square.and.arrow.up")
-                        .foregroundColor(.green)
-                }
-            }
-
-            Button {
-                exportedBinaryURL = ouraRingManager.exportBinaryDatabase()
-            } label: {
-                Label("Kompakte .obcbin-Datenbank vorbereiten", systemImage: "externaldrive.badge.plus")
-            }
-
-            if let binURL = exportedBinaryURL {
-                ShareLink(item: binURL) {
-                    Label(".obcbin teilen (\(binURL.lastPathComponent))", systemImage: "square.and.arrow.up")
-                        .foregroundColor(.green)
+                    Label(
+                        "JSON-Backup teilen (\(formattedFileSize(for: jsonURL)))",
+                        systemImage: "square.and.arrow.up"
+                    )
+                    .foregroundColor(.green)
                 }
             }
         }
+    }
+
+    private func formattedFileSize(for url: URL) -> String {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard bytes > 0 else { return url.lastPathComponent }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     // MARK: - 5. Apple Health Export (Cross-Source Protected)

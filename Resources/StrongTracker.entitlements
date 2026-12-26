@@ -11,6 +11,7 @@
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.local.strongtracker</string>
+		<string>group.com.lukaswalzik.ouraringcore</string>
 	</array>
 </dict>
 </plist>
