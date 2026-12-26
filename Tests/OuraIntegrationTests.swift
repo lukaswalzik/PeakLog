@@ -213,7 +213,8 @@ final class OuraIntegrationTests: XCTestCase {
         }
 
         let managerA = OuraRingManager(storageDirectory: dirA, userDefaults: defaultsA, enableBLE: false)
-        let now = Date()
+        // Truncate to whole seconds so Date <-> timeIntervalSince1970 binary round-trip is bit-exact (avoids 1-ULP refDate rounding).
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
         let oldUnix = UInt32(now.addingTimeInterval(-15 * 86400).timeIntervalSince1970)
         let b0 = UInt8(oldUnix & 0xFF)
         let b1 = UInt8((oldUnix >> 8) & 0xFF)
