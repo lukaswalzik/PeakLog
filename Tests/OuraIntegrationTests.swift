@@ -193,8 +193,8 @@ final class OuraIntegrationTests: XCTestCase {
         XCTAssertEqual(summary.sessionsThisWeek, 0)
     }
 
-    func testOuraRingCoreUsesFormulaSpecV142() {
-        XCTAssertEqual(MetricsSpecEngine.algorithmVersion, "spec-v1.4.2")
+    func testOuraRingCoreUsesFormulaSpecV143() {
+        XCTAssertEqual(MetricsSpecEngine.algorithmVersion, "spec-v1.4.3")
     }
 
     func testDiagnosticSevenDayZipExportAndImportViaOuraRingManager() throws {
@@ -348,5 +348,317 @@ final class OuraIntegrationTests: XCTestCase {
         // PeakLog foreground reload immediately picks up the merged event written by OuraBLEConsole
         XCTAssertTrue(storePeak.reloadFromDiskIfChanged(loadAsync: false))
         XCTAssertEqual(storePeak.rawEvents.count, 2)
+    }
+
+    func testUntrimmed0x5ADirectCommitBedUnlocksSleepScoreWithLargeTrailingPad() throws {
+        let berlin = TimeZone(identifier: "Europe/Berlin")!
+        let nightStart = Date(timeIntervalSince1970: 1_797_917_640) // 2026-12-22 06:34 CET
+        let baseRingDS: UInt32 = 17_000_000
+        let baseUnix = UInt32(nightStart.timeIntervalSince1970)
+
+        func le32(_ value: UInt32) -> [UInt8] {
+            [UInt8(value & 0xFF), UInt8((value >> 8) & 0xFF), UInt8((value >> 16) & 0xFF), UInt8((value >> 24) & 0xFF)]
+        }
+        func makeEvent(ringDS: UInt32, tag: UInt8, body: [UInt8], at date: Date) -> RawOuraEvent {
+            var frame: [UInt8] = [tag, UInt8(body.count + 4)]
+            frame.append(contentsOf: le32(ringDS))
+            frame.append(contentsOf: body)
+            return RawOuraEvent(
+                receivedAt: date,
+                ringTimestamp: ringDS,
+                tag: tag,
+                rawHex: frame.map { String(format: "%02X", $0) }.joined(separator: " "),
+                bodyHex: body.map { String(format: "%02X", $0) }.joined(separator: " "),
+                ringId: "RING-PEAKLOG"
+            )
+        }
+
+        let bedDurationSec: UInt32 = 498 * 60
+        let bedEndDS = baseRingDS + bedDurationSec * 10
+        let commitDS = bedEndDS + 300
+        let commitDate = nightStart.addingTimeInterval(Double(bedDurationSec) + 30)
+
+        var events: [RawOuraEvent] = [
+            makeEvent(ringDS: baseRingDS, tag: OuraEventDecoder.Tag.timeSync, body: le32(baseUnix), at: nightStart),
+            makeEvent(ringDS: commitDS, tag: OuraEventDecoder.Tag.bedtimePeriod, body: le32(baseRingDS) + le32(bedEndDS), at: commitDate)
+        ]
+
+        // 19 pages = 494 min raw; last 3 pages (78 min = 15.8% > 12%) are trailing 0xFF pad
+        for page in 0..<19 {
+            let fill: UInt8 = page < 6 ? 0x55 : (page < 10 ? 0x00 : (page < 16 ? 0xAA : 0xFF))
+            events.append(
+                makeEvent(
+                    ringDS: commitDS + 10 + UInt32(page),
+                    tag: OuraEventDecoder.Tag.sleepPhaseData,
+                    body: [UInt8(page)] + Array(repeating: fill, count: 13),
+                    at: commitDate.addingTimeInterval(Double(page + 1))
+                )
+            )
+        }
+
+        let evals = MetricsSpecEngine.evaluateRawEvents(
+            events,
+            timeZone: berlin,
+            referenceNow: commitDate.addingTimeInterval(3600)
+        )
+        let day = try XCTUnwrap(evals.first)
+        XCTAssertTrue(day.sleepResult.hasVerifiedSessionBounds)
+        XCTAssertNotNil(day.sleepResult.displayScore)
+        XCTAssertEqual(day.sleepResult.tstMinutes, 416.0, accuracy: 2.0)
+    }
+
+    func testRingStartClockJumpIsolatesPreAndPostRebootActivity() {
+        let berlin = TimeZone(identifier: "Europe/Berlin")!
+        let preTime = Date(timeIntervalSince1970: 1_798_059_120) // 2026-12-23 21:52 CET
+        let postTime = preTime.addingTimeInterval(39.3 * 3600.0) // 2026-12-25 ~13:10 CET
+        let syncReceivedAt = postTime.addingTimeInterval(600)
+        let sharedRTS: UInt32 = 18_852_495
+
+        func le32(_ value: UInt32) -> [UInt8] {
+            [UInt8(value & 0xFF), UInt8((value >> 8) & 0xFF), UInt8((value >> 16) & 0xFF), UInt8((value >> 24) & 0xFF)]
+        }
+        func makeEvent(ringDS: UInt32, tag: UInt8, body: [UInt8]) -> RawOuraEvent {
+            var frame: [UInt8] = [tag, UInt8(body.count + 4)]
+            frame.append(contentsOf: le32(ringDS))
+            frame.append(contentsOf: body)
+            return RawOuraEvent(
+                receivedAt: syncReceivedAt,
+                ringTimestamp: ringDS,
+                tag: tag,
+                rawHex: frame.map { String(format: "%02X", $0) }.joined(separator: " "),
+                bodyHex: body.map { String(format: "%02X", $0) }.joined(separator: " "),
+                ringId: "RING-PEAKLOG"
+            )
+        }
+
+        let events: [RawOuraEvent] = [
+            makeEvent(ringDS: sharedRTS - 600, tag: OuraEventDecoder.Tag.timeSync, body: le32(UInt32(preTime.timeIntervalSince1970 - 60))),
+            makeEvent(ringDS: sharedRTS - 100, tag: OuraEventDecoder.Tag.activityInfo, body: [12, 25, 25, 25, 25]),
+            makeEvent(ringDS: sharedRTS, tag: OuraEventDecoder.Tag.ringStart, body: [0x01, 0x00, 0x00, 0x00]),
+            makeEvent(ringDS: sharedRTS + 100, tag: OuraEventDecoder.Tag.timeSync, body: le32(UInt32(postTime.timeIntervalSince1970 + 10))),
+            makeEvent(ringDS: sharedRTS + 700, tag: OuraEventDecoder.Tag.activityInfo, body: [34, 30, 30, 30, 30])
+        ]
+
+        let extracted = OuraEventDecoder.extractSessionInputs(from: events, timeZone: berlin, referenceNow: syncReceivedAt)
+        XCTAssertEqual(extracted.activityByDay["2026-12-23"]?.steps, 12)
+        XCTAssertEqual(extracted.activityByDay["2026-12-25"]?.steps, 34)
+    }
+
+    func testUnflagged0x60RestlessNightUses15PercentDiscardCeiling() {
+        let start = Date(timeIntervalSince1970: 1_797_730_000)
+        let end = start.addingTimeInterval(360 * 60)
+        let sleepEpochs = (0..<720).map { idx in
+            SleepEpoch(
+                timestamp: start.addingTimeInterval(Double(idx) * 30.0),
+                stage: .light,
+                durationSeconds: 30,
+                resolution: .fourPhase30s,
+                sourceId: "0x5A"
+            )
+        }
+
+        // Default strict 5% contract must stay untouched
+        let strictQC = IBIAnalyzer.evaluateBlockQuality(
+            rawSlotCountN: 340,
+            discardedSlotCountD: 34,
+            validIntervalSeconds: 265.0,
+            validPairCountK: 260
+        )
+        XCTAssertFalse(strictQC.isValid)
+
+        var slots: [RawIBISlot] = []
+        var globalSlot = 0
+        for blockIdx in 0..<60 {
+            let blockStart = start.addingTimeInterval(Double(blockIdx * 300) + 1.0)
+            var t = blockStart
+            for beatIdx in 0..<360 {
+                let isOutlier = (beatIdx % 10 == 5)
+                let ibiMs: Int = isOutlier ? 1200 : (beatIdx % 2 == 0 ? 790 : 810)
+                t = t.addingTimeInterval(Double(ibiMs) / 1000.0)
+                if t >= blockStart.addingTimeInterval(298.0) { break }
+                slots.append(
+                    RawIBISlot(
+                        slotIndex: globalSlot,
+                        ibiMs: ibiMs,
+                        deviceQualityValid: nil,
+                        rawQualityCode: nil,
+                        endTimestamp: t,
+                        sequenceId: "seq-\(blockIdx)",
+                        source: .ibiAmplitude0x60,
+                        hasVerifiedQualitySemantics: false,
+                        hasVerifiedTiming: true,
+                        timeResolutionMs: 1.0
+                    )
+                )
+                globalSlot += 1
+            }
+        }
+
+        let result = IBIAnalyzer.evaluateNightFromRawSlots(
+            sessionStart: start,
+            sessionEnd: end,
+            sleepEpochs: sleepEpochs,
+            rawSlots: slots,
+            source: .ibiAmplitude0x60,
+            sourceVersionTag: "0x60",
+            requiresDeviceQuality: false
+        )
+        XCTAssertTrue(result.isQualifiedForBaselines)
+        XCTAssertNotNil(result.medianRMSSDMs)
+        XCTAssertTrue(result.allThirdsCovered)
+    }
+
+    func testNapMinimum15MinConfirmDismissScoreBoostAndSharedPersistence() throws {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let mainStart = Date(timeIntervalSince1970: 1_797_811_200)
+        let mainEnd = mainStart.addingTimeInterval(330 * 60) // 5h30m
+
+        func makeEpochs(from start: Date, minutes: Int) -> [SleepEpoch] {
+            (0..<(minutes * 2)).map { idx in
+                SleepEpoch(
+                    timestamp: start.addingTimeInterval(Double(idx) * 30.0),
+                    stage: .light,
+                    durationSeconds: 30,
+                    resolution: .fourPhase30s,
+                    sourceId: "0x5A"
+                )
+            }
+        }
+
+        let mainSession = SleepSessionInput(
+            sessionId: "main-1",
+            start: mainStart,
+            end: mainEnd,
+            timeZone: utc,
+            epochs: makeEpochs(from: mainStart, minutes: 330),
+            hasVerifiedSessionBounds: true,
+            hasConfirmedBedtime: false,
+            confirmedBedtimeStart: nil,
+            confirmedBedtimeEnd: nil,
+            isExplicitMainSleep: true,
+            isExplicitNap: false,
+            isTruncated: false,
+            stageSourceTag: "oura_30s_4phase",
+            hrSourceTag: nil,
+            preSleepQuietMinuteHRs: nil,
+            rawIBISlotsBySource: [:],
+            verifiedRingRMSSDBlocks: [],
+            hr30sSamples: [],
+            verified5MinHRBlocks: [],
+            temperatureSamples: [],
+            respiration30sSamples: [],
+            explicitSessionTags: nil,
+            descriptiveHRSeries: [],
+            descriptiveHRVSeries: [],
+            descriptiveSkinTempC: nil,
+            ringId: "RING-PEAKLOG"
+        )
+        let shortNapStart = mainEnd.addingTimeInterval(3 * 3600)
+        let shortNap = SleepSessionInput(
+            sessionId: "nap-short",
+            start: shortNapStart,
+            end: shortNapStart.addingTimeInterval(8 * 60),
+            timeZone: utc,
+            epochs: makeEpochs(from: shortNapStart, minutes: 8),
+            hasVerifiedSessionBounds: true,
+            hasConfirmedBedtime: false,
+            confirmedBedtimeStart: nil,
+            confirmedBedtimeEnd: nil,
+            isExplicitMainSleep: false,
+            isExplicitNap: true,
+            isTruncated: false,
+            stageSourceTag: "oura_30s_4phase",
+            hrSourceTag: nil,
+            preSleepQuietMinuteHRs: nil,
+            rawIBISlotsBySource: [:],
+            verifiedRingRMSSDBlocks: [],
+            hr30sSamples: [],
+            verified5MinHRBlocks: [],
+            temperatureSamples: [],
+            respiration30sSamples: [],
+            explicitSessionTags: nil,
+            descriptiveHRSeries: [],
+            descriptiveHRVSeries: [],
+            descriptiveSkinTempC: nil,
+            ringId: "RING-PEAKLOG"
+        )
+        let realNapStart = mainEnd.addingTimeInterval(5 * 3600)
+        let realNap = SleepSessionInput(
+            sessionId: "nap-real",
+            start: realNapStart,
+            end: realNapStart.addingTimeInterval(45 * 60),
+            timeZone: utc,
+            epochs: makeEpochs(from: realNapStart, minutes: 45),
+            hasVerifiedSessionBounds: true,
+            hasConfirmedBedtime: false,
+            confirmedBedtimeStart: nil,
+            confirmedBedtimeEnd: nil,
+            isExplicitMainSleep: false,
+            isExplicitNap: true,
+            isTruncated: false,
+            stageSourceTag: "oura_30s_4phase",
+            hrSourceTag: nil,
+            preSleepQuietMinuteHRs: nil,
+            rawIBISlotsBySource: [:],
+            verifiedRingRMSSDBlocks: [],
+            hr30sSamples: [],
+            verified5MinHRBlocks: [],
+            temperatureSamples: [],
+            respiration30sSamples: [],
+            explicitSessionTags: nil,
+            descriptiveHRSeries: [],
+            descriptiveHRVSeries: [],
+            descriptiveSkinTempC: nil,
+            ringId: "RING-PEAKLOG"
+        )
+
+        let pendingEval = try XCTUnwrap(
+            MetricsSpecEngine.evaluateSessions(sessions: [mainSession, shortNap, realNap], sleepGoalHours: 8.0, timeZone: utc).first
+        )
+        XCTAssertEqual(pendingEval.naps.count, 1)
+        XCTAssertEqual(pendingEval.naps[0].decision, .pending)
+        let baseScore = try XCTUnwrap(pendingEval.sleepResult.displayScore)
+
+        let napKey = pendingEval.naps[0].napKey
+        let confirmedEval = try XCTUnwrap(
+            MetricsSpecEngine.evaluateSessions(
+                sessions: [mainSession, shortNap, realNap],
+                napDecisions: [napKey: .confirmed],
+                sleepGoalHours: 8.0,
+                timeZone: utc
+            ).first
+        )
+        XCTAssertEqual(confirmedEval.naps[0].decision, .confirmed)
+        XCTAssertEqual(confirmedEval.confirmedNapSleepMinutes, 45)
+        XCTAssertGreaterThan(try XCTUnwrap(confirmedEval.sleepResult.displayScore), baseScore)
+
+        let dismissedEval = try XCTUnwrap(
+            MetricsSpecEngine.evaluateSessions(
+                sessions: [mainSession, shortNap, realNap],
+                napDecisions: [napKey: .dismissed],
+                sleepGoalHours: 8.0,
+                timeZone: utc
+            ).first
+        )
+        XCTAssertTrue(dismissedEval.naps.isEmpty)
+
+        // Verify shared defaults persistence across two HealthStore instances
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("PeakLogNapShare_\(UUID().uuidString)", isDirectory: true)
+        let suite = "test.peaklog.napshare.\(UUID().uuidString)"
+        let sharedDefaults = UserDefaults(suiteName: suite)!
+        defer {
+            try? fm.removeItem(at: dir)
+            sharedDefaults.removePersistentDomain(forName: suite)
+        }
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let binURL = dir.appendingPathComponent("raw_events.obcbin")
+
+        let storeA = HealthStore(fileURL: binURL, syncDefaults: sharedDefaults, loadAsync: false)
+        let storeB = HealthStore(fileURL: binURL, syncDefaults: sharedDefaults, loadAsync: false)
+        storeA.setNapDecision(.confirmed, for: napKey, immediate: true)
+        XCTAssertEqual(storeA.napDecisions[napKey], .confirmed)
+        XCTAssertTrue(storeB.reloadFromDiskIfChanged(loadAsync: false))
+        XCTAssertEqual(storeB.napDecisions[napKey], .confirmed)
     }
 }

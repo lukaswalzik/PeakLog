@@ -39,6 +39,7 @@ struct OuraRecoveryHubView: View {
     @State private var showSuppressedProposals: Bool = false
     @State private var isShowingSettings: Bool = false
     @State private var isShowingQuickImporter: Bool = false
+    @State private var isEditingBedtime: Bool = false
     @State private var importFeedback: String? = nil
     @State private var importError: String? = nil
 
@@ -810,6 +811,13 @@ struct OuraRecoveryHubView: View {
 
     private func sleepDetailSection(_ eval: NightEvaluation) -> some View {
         let s = eval.summary
+        let sr = eval.sleepResult
+        let sleepDeltaText: String? = {
+            if eval.confirmedNapSleepMinutes > 0 {
+                return "+\(DurationLabel.minutes(eval.confirmedNapSleepMinutes)) Nickerchen"
+            }
+            return s.formattedTimeInBed.map { "Im Bett: \($0)" }
+        }()
         return VStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -830,11 +838,65 @@ struct OuraRecoveryHubView: View {
                         .foregroundColor(scoreColor(s.sleepScore))
                 }
 
+                if let ring = eval.ringId,
+                   let recordedStart = sr.recordingStart,
+                   let recordedEnd = sr.recordingEnd,
+                   sr.hasVerifiedSessionBounds && !sr.isTruncated {
+                    HStack {
+                        Button {
+                            isEditingBedtime = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: sr.hasConfirmedBedtime ? "checkmark.circle.fill" : "slider.horizontal.3")
+                                    .font(.caption)
+                                Text(sr.hasConfirmedBedtime ? "Schlafzeit angepasst" : "Schlafzeit anpassen")
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.indigo.opacity(0.12))
+                            .foregroundColor(.indigo)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .sheet(isPresented: $isEditingBedtime) {
+                            let key = SleepSessionInput.bedKey(
+                                ring: ring,
+                                source: sr.stageSourceTag,
+                                end: recordedEnd
+                            )
+                            PeakLogBedtimeEditorSheet(
+                                initialLightsOut: sr.evaluationStart,
+                                initialRise: sr.evaluationEnd,
+                                recordedStart: recordedStart,
+                                recordedEnd: recordedEnd,
+                                expectedWakeDayId: eval.id,
+                                hasConfirmedBedtime: sr.hasConfirmedBedtime,
+                                onSave: { interval in
+                                    isEditingBedtime = false
+                                    ouraRingManager.healthStore.setConfirmedBed(interval, for: key)
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                },
+                                onReset: {
+                                    isEditingBedtime = false
+                                    ouraRingManager.healthStore.setConfirmedBed(nil, for: key)
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                },
+                                onClose: {
+                                    isEditingBedtime = false
+                                }
+                            )
+                        }
+                        Spacer()
+                    }
+                }
+
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     vitalTile(
                         title: "Schlafdauer",
                         value: s.formattedSleepDuration ?? "–",
-                        delta: s.formattedTimeInBed.map { "Im Bett: \($0)" },
+                        delta: sleepDeltaText,
                         icon: "bed.double.fill",
                         color: .indigo
                     )
@@ -869,7 +931,7 @@ struct OuraRecoveryHubView: View {
 
                 if !eval.naps.isEmpty {
                     Divider()
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 6) {
                             Image(systemName: "sun.haze.fill")
                                 .font(.caption)
@@ -879,24 +941,90 @@ struct OuraRecoveryHubView: View {
                                 .fontWeight(.semibold)
                         }
                         ForEach(eval.naps) { nap in
-                            HStack {
-                                Text("\(Self.clockTime(nap.start)) – \(Self.clockTime(nap.end))")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .monospacedDigit()
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(Self.clockTime(nap.start)) – \(Self.clockTime(nap.end))")
+                                        .font(.caption)
+                                        .fontWeight(.semibold)
+                                        .monospacedDigit()
+                                    Text("\(DurationLabel.minutes(nap.sleepMinutes)) Schlaf")
+                                        .font(.caption2)
+                                        .foregroundColor(.indigo)
+                                        .monospacedDigit()
+                                }
                                 Spacer()
-                                Text("\(DurationLabel.minutes(nap.sleepMinutes)) Schlaf")
-                                    .font(.caption)
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(.indigo)
-                                    .monospacedDigit()
+                                if nap.decision == .confirmed {
+                                    HStack(spacing: 6) {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.caption2)
+                                            Text("Im Score")
+                                                .font(.caption2)
+                                                .fontWeight(.semibold)
+                                        }
+                                        .foregroundColor(.green)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color.green.opacity(0.14))
+                                        .clipShape(Capsule())
+
+                                        Button {
+                                            ouraRingManager.healthStore.setNapDecision(nil, for: nap.napKey)
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        } label: {
+                                            Image(systemName: "arrow.uturn.backward")
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                                .padding(6)
+                                                .background(Color.secondary.opacity(0.12))
+                                                .clipShape(Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Bestätigung zurücknehmen")
+                                    }
+                                } else {
+                                    HStack(spacing: 6) {
+                                        Button {
+                                            ouraRingManager.healthStore.setNapDecision(.confirmed, for: nap.napKey)
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "checkmark")
+                                                    .font(.caption2)
+                                                Text("Bestätigen")
+                                                    .font(.caption2)
+                                                    .fontWeight(.semibold)
+                                            }
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 5)
+                                            .background(Color.green)
+                                            .clipShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            ouraRingManager.healthStore.setNapDecision(.dismissed, for: nap.napKey)
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                                .padding(6)
+                                                .background(Color.secondary.opacity(0.14))
+                                                .clipShape(Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Nickerchen verwerfen")
+                                    }
+                                }
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                             .background(Color.indigo.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        Text("Separat vom Nachtschlaf gewertet (verfälscht weder Schlaf- noch Readiness-Baseline).")
+                        Text("Bestätigte Nickerchen (≥ 15 Min.) zählen zur Schlafdauer & Tagesform. Ruhepuls- und HRV-Baselines bleiben davon unberührt.")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
@@ -1499,3 +1627,122 @@ struct OuraRecoveryHubView: View {
         return "\(dayPrefix), \(clockTime(start))–\(clockTime(end))"
     }
 }
+
+/// Isolated sleep-time trimmer sheet (strictly iOS 16.5 compatible) allowing inward trimming when
+/// lying awake quietly in bed, synced with OuraBLEConsole via the shared `HealthStore` bed key.
+private struct PeakLogBedtimeEditorSheet: View {
+    let recordedStart: Date
+    let recordedEnd: Date
+    let expectedWakeDayId: String?
+    let hasConfirmedBedtime: Bool
+    let onSave: (DateInterval) -> Void
+    let onReset: () -> Void
+    let onClose: () -> Void
+
+    @State private var lightsOut: Date
+    @State private var rise: Date
+
+    private static let clockFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private static func normalizedToWholeSecond(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded())
+    }
+
+    init(
+        initialLightsOut: Date,
+        initialRise: Date,
+        recordedStart: Date,
+        recordedEnd: Date,
+        expectedWakeDayId: String?,
+        hasConfirmedBedtime: Bool,
+        onSave: @escaping (DateInterval) -> Void,
+        onReset: @escaping () -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        self.recordedStart = recordedStart
+        self.recordedEnd = recordedEnd
+        self.expectedWakeDayId = expectedWakeDayId
+        self.hasConfirmedBedtime = hasConfirmedBedtime
+        self.onSave = onSave
+        self.onReset = onReset
+        self.onClose = onClose
+        _lightsOut = State(initialValue: Self.normalizedToWholeSecond(initialLightsOut))
+        _rise = State(initialValue: Self.normalizedToWholeSecond(initialRise))
+    }
+
+    private var validationError: String? {
+        let start = Self.normalizedToWholeSecond(lightsOut)
+        let end = Self.normalizedToWholeSecond(rise)
+        let duration = end.timeIntervalSince(start)
+        if duration <= 0 {
+            return "Aufwachzeit muss nach „Licht aus“ liegen."
+        }
+        if duration > 20 * 3600 {
+            return "Schlafzeit darf maximal 20 Stunden lang sein."
+        }
+        let overlap = min(end, recordedEnd).timeIntervalSince(max(start, recordedStart))
+        if overlap < 0.8 * duration {
+            return "Mindestens 80 % der gewählten Zeit müssen innerhalb der Ring-Aufzeichnung liegen."
+        }
+        if let expected = expectedWakeDayId, SpecMath.localDateKey(for: end) != expected {
+            return "Aufwachzeit muss am selben Kalendertag (\(expected)) liegen."
+        }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        Text("Ring-Aufzeichnung")
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text("\(Self.clockFormatter.string(from: recordedStart)) – \(Self.clockFormatter.string(from: recordedEnd))")
+                            .monospacedDigit()
+                            .fontWeight(.medium)
+                    }
+                    DatePicker("Licht aus / Eingeschlafen", selection: $lightsOut)
+                    DatePicker("Aufgestanden", selection: $rise)
+                } footer: {
+                    if let error = validationError {
+                        Text(error)
+                            .foregroundColor(.red)
+                    } else {
+                        Text("Wenn du ruhig wach im Bett lagst, kannst du Start- oder Endzeit hier nach innen kürzen. Schlafdauer, Effizienz und Tagesform werden sofort neu berechnet.")
+                    }
+                }
+
+                Section {
+                    Button("Schlafzeit speichern") {
+                        let start = Self.normalizedToWholeSecond(lightsOut)
+                        let end = Self.normalizedToWholeSecond(rise)
+                        onSave(DateInterval(start: start, end: end))
+                    }
+                    .disabled(validationError != nil)
+
+                    if hasConfirmedBedtime {
+                        Button("Auf Ring-Original zurücksetzen", role: .destructive) {
+                            onReset()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Schlafzeit anpassen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Abbrechen") {
+                        onClose()
+                    }
+                }
+            }
+        }
+    }
+}
+
